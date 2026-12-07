@@ -5,7 +5,9 @@
 #>
 [CmdletBinding()]
 param(
-    [switch]$KeepInstallers
+    [switch]$KeepInstallers,
+    [switch]$BuildInstaller,
+    [string]$InstallerVersion = "1.1.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -156,8 +158,8 @@ Get-ChildItem -Path $BundleDir -Directory -Recurse -Filter "__pycache__" -ErrorA
 Get-ChildItem -Path $BundleDir -File -Recurse -Filter "*.pyc" -ErrorAction SilentlyContinue |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
-# 6. Generate START_VISIONCORE.bat (ASCII encoding)
-Write-Host "[6/7] Generating START_VISIONCORE.bat (ASCII)..."
+# 6. Generate START_VISIONCORE.bat (fallback) and compile native VisionCore.exe
+Write-Host "[6/8] Generating START_VISIONCORE.bat and compiling VisionCore.exe..."
 $BatContent = @(
     "@echo off",
     "setlocal",
@@ -195,8 +197,32 @@ $BatContent = @(
     $AsciiEnc
 )
 
+$LauncherCs = Join-Path $RepoRoot "installer\VisionCoreLauncher.cs"
+$LauncherExe = Join-Path $BundleDir "VisionCore.exe"
+if (-not (Test-Path $LauncherCs)) {
+    throw "Missing C# launcher source: $LauncherCs"
+}
+
+$CscCandidates = @(
+    "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+    "C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+)
+$CscExe = $CscCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $CscExe) {
+    $CscCmd = Get-Command csc.exe -ErrorAction SilentlyContinue
+    if ($CscCmd) { $CscExe = $CscCmd.Source }
+}
+if (-not $CscExe) {
+    throw "Could not locate .NET Framework csc.exe to compile VisionCore.exe"
+}
+
+& $CscExe /nologo /target:exe /optimize+ /reference:System.Windows.Forms.dll "/out:$LauncherExe" "$LauncherCs"
+if ($LASTEXITCODE -ne 0) {
+    throw "csc.exe failed compiling $LauncherCs (exit code $LASTEXITCODE)"
+}
+
 # 7. Compress VisionCore_Portable into VisionCore_Portable.zip
-Write-Host "[7/7] Compressing VisionCore_Portable/ into VisionCore_Portable.zip..."
+Write-Host "[7/8] Compressing VisionCore_Portable/ into VisionCore_Portable.zip..."
 $TarCmd = Get-Command tar.exe -ErrorAction SilentlyContinue
 if ($TarCmd) {
     & $TarCmd.Source -a -c -f $ZipPath -C $RepoRoot "VisionCore_Portable"
@@ -205,6 +231,27 @@ if ($TarCmd) {
     }
 } else {
     Compress-Archive -Path $BundleDir -DestinationPath $ZipPath -CompressionLevel Optimal -Force
+}
+
+# 8. Compile VisionCore_Setup.exe via Inno Setup if ISCC.exe is found or -BuildInstaller is set
+$IsccCandidates = @(
+    (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { $_ -and (Test-Path $_) }
+$IsccExe = $IsccCandidates | Select-Object -First 1
+$IssFile = Join-Path $RepoRoot "installer\VisionCore.iss"
+
+if ($IsccExe -and (Test-Path $IssFile)) {
+    Write-Host "[8/8] Compiling dist\VisionCore_Setup.exe using $IsccExe..."
+    & $IsccExe "/DMyAppVersion=$InstallerVersion" "$IssFile"
+    if ($LASTEXITCODE -ne 0) {
+        throw "ISCC.exe failed with exit code $LASTEXITCODE"
+    }
+} elseif ($BuildInstaller) {
+    throw "Inno Setup (ISCC.exe) not found, cannot build VisionCore_Setup.exe."
+} else {
+    Write-Host "[8/8] Skipping VisionCore_Setup.exe (ISCC.exe not found locally)."
 }
 
 $DirBytes = (Get-ChildItem -Path $BundleDir -Recurse -File | Measure-Object -Property Length -Sum).Sum

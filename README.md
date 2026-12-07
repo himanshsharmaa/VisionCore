@@ -24,13 +24,15 @@ VisionCore detects **Vulnerable Road Users (VRUs)** — pedestrians, cyclists, a
 
 ## Zero-Install Portable Windows Demo
 
-Want to run the live accident & near-miss detector, 3-frame evidence logger, and offline Safety Copilot on **any Windows 10/11 CPU laptop** with zero Python, Docker, MongoDB, or GPU setup?
+Want to run the live accident & near-miss detector, 3-frame evidence logger, and offline Safety Copilot on **any Windows 10/11 CPU laptop** with zero Python, Docker, MongoDB, admin rights, or GPU setup?
 
-1. Download **`VisionCore_Portable.zip`** from the [GitHub Releases page](https://github.com/himanshsharmaa/VisionCore/releases).
-2. Right-click **`VisionCore_Portable.zip`** → **Extract All...**
-3. Double-click **`START_VISIONCORE.bat`** inside the extracted `VisionCore_Portable\` folder *(click **More info → Run anyway** if Windows SmartScreen prompts)*.
+### Option 1: Single-Click Installer (`VisionCore_Setup.exe` — Recommended)
+1. Download **`VisionCore_Setup.exe`** from the [GitHub Releases page](https://github.com/himanshsharmaa/VisionCore/releases).
+2. Run **`VisionCore_Setup.exe`** *(installs cleanly into `%LOCALAPPDATA%\VisionCore` with no UAC/admin prompt; if SmartScreen prompts, click **More info → Run anyway**)*.
+3. Click **Finish** — the dashboard launches automatically at `http://localhost:8501` and adds Desktop/Start Menu shortcuts.
 
-The dashboard opens automatically at `http://localhost:8501` with bundled demo videos and CPU-only YOLOv8n ONNX weights ready to run offline.
+### Option 2: Portable USB ZIP (`VisionCore_Portable.zip`)
+Download **`VisionCore_Portable.zip`** → right-click **Extract All...** → double-click **`VisionCore.exe`** (or `START_VISIONCORE.bat`).
 
 ---
 

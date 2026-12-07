@@ -1,5 +1,5 @@
 # VisionCore Portable Windows Release Workflow
-# Builds zero-install VisionCore_Portable.zip on Windows and publishes to GitHub Releases.
+# Builds VisionCore_Portable.zip + VisionCore_Setup.exe on Windows and publishes to GitHub Releases.
 
 name: Release Portable Windows Bundle
 
@@ -14,21 +14,48 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build & Publish VisionCore_Portable.zip
+    name: Build & Publish VisionCore_Setup.exe + VisionCore_Portable.zip
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Build zero-install portable bundle
+      - name: Build VisionCore_Portable, VisionCore.exe, and VisionCore_Portable.zip
         shell: pwsh
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_portable_bundle.ps1
 
-      - name: Verify isolated portable runtime
+      - name: Locate or install Inno Setup (ISCC.exe)
         shell: pwsh
         run: |
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not $iscc) {
+            Write-Host "ISCC.exe not found; installing Inno Setup via Chocolatey..."
+            choco install innosetup -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Failed to locate ISCC.exe after installation"
+          }
+          echo "ISCC_EXE=$iscc" >> $env:GITHUB_ENV
+
+      - name: Compile VisionCore_Setup.exe (Inno Setup)
+        shell: pwsh
+        run: |
+          & "$env:ISCC_EXE" "/DMyAppVersion=${{ github.ref_name }}" "installer\VisionCore.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item "dist\VisionCore_Setup.exe" | Select-Object Name, Length
+
+      - name: Verify isolated portable runtime & launchers
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ".\VisionCore_Portable\VisionCore.exe")) { throw "Missing VisionCore.exe" }
+          if (-not (Test-Path ".\dist\VisionCore_Setup.exe")) { throw "Missing dist\VisionCore_Setup.exe" }
           $env:PYTHONNOUSERSITE = "1"
           $env:PYTHONDONTWRITEBYTECODE = "1"
           Push-Location .\VisionCore_Portable
@@ -61,16 +88,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: VisionCore_Portable.zip
+          files: |
+            dist/VisionCore_Setup.exe
+            VisionCore_Portable.zip
           generate_release_notes: true
           body: |
-            ## VisionCore Portable Viva Edition (Zero-Install Windows Bundle)
+            ## VisionCore Portable Viva Edition (Windows 10/11 — Zero Admin / Zero Prerequisites)
 
-            Run real-time traffic accident & near-miss detection, 3-frame evidence logging, and offline Cited Safety RAG on **any Windows 10/11 CPU laptop** — **no Python, Docker, MongoDB, or GPU installation required**.
+            Run real-time traffic accident & near-miss detection, 3-frame evidence logging, and offline Cited Safety RAG on **any Windows 10/11 CPU laptop** — **no Python, Docker, MongoDB, admin rights, or GPU required**.
 
-            ### 3-Step Quick Launch
-            1. **Download** `VisionCore_Portable.zip` from the Assets below.
-            2. **Extract All** (right-click `VisionCore_Portable.zip` -> *Extract All...* — do not run from inside the ZIP preview).
-            3. **Double-click `START_VISIONCORE.bat`** inside the extracted `VisionCore_Portable` folder (if Windows SmartScreen appears, click *More info* -> *Run anyway*).
+            ### Recommended 1-Click Installer (`VisionCore_Setup.exe`)
+            1. **Download `VisionCore_Setup.exe`** from the Assets below.
+            2. **Run `VisionCore_Setup.exe`** *(if Windows SmartScreen appears, click More info → Run anyway — installs to `%LOCALAPPDATA%\VisionCore` with no admin prompt)*.
+            3. **Click Finish** — VisionCore opens automatically in your browser at `http://localhost:8501` (with Desktop & Start Menu shortcuts created).
 
-            The dashboard opens automatically at `http://localhost:8501`.
+            ### Alternative USB / No-Install ZIP (`VisionCore_Portable.zip`)
+            Download **`VisionCore_Portable.zip`** → right-click **Extract All...** → double-click **`VisionCore.exe`** (or `START_VISIONCORE.bat`).
