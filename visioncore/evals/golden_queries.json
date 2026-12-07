@@ -1,0 +1,353 @@
+{
+  "version": "1.0",
+  "description": "VisionCore Golden Query Set - 60 queries for RAG evaluation (45 answerable + 15 unanswerable)",
+  "answerable_queries": [
+    {
+      "id": "q001",
+      "query": "Show me critical pedestrian near-misses at crosswalks",
+      "expected_event_ids": ["evt_ped_cross_crit_01", "evt_ped_cross_crit_02"],
+      "filters": {"vru_class": "person", "severity": "CRITICAL", "zone": "crosswalk"}
+    },
+    {
+      "id": "q002",
+      "query": "Find high severity bicycle incidents at night",
+      "expected_event_ids": ["evt_bike_night_high_01", "evt_bike_night_high_02", "evt_bike_night_high_03"],
+      "filters": {"vru_class": "bicycle", "severity": "HIGH", "lighting": "night"}
+    },
+    {
+      "id": "q003",
+      "query": "List motorcycle near-misses in the ego lane during day",
+      "expected_event_ids": ["evt_moto_egolane_day_01", "evt_moto_egolane_day_02"],
+      "filters": {"vru_class": "motorcycle", "zone": "ego_lane", "lighting": "day"}
+    },
+    {
+      "id": "q004",
+      "query": "What are the most dangerous incidents for cyclists at intersections?",
+      "expected_event_ids": ["evt_bike_inter_crit_01", "evt_bike_inter_high_01", "evt_bike_inter_high_02", "evt_bike_inter_med_01"],
+      "filters": {"vru_class": "bicycle", "zone": "intersection"}
+    },
+    {
+      "id": "q005",
+      "query": "Show critical incidents with TTC less than 1.5 seconds for pedestrians",
+      "expected_event_ids": ["evt_ped_ttc_crit_01", "evt_ped_ttc_crit_02", "evt_ped_ttc_crit_03"],
+      "filters": {"vru_class": "person", "severity": "CRITICAL", "max_ttc_sec": 1.5}
+    },
+    {
+      "id": "q006",
+      "query": "Find all high risk incidents from camera cam_01",
+      "expected_event_ids": ["evt_cam01_high_01", "evt_cam01_high_02", "evt_cam01_high_03"],
+      "filters": {"camera_id": "cam_01", "severity": "HIGH"}
+    },
+    {
+      "id": "q007",
+      "query": "Show near-miss incidents involving two wheelers at dusk",
+      "expected_event_ids": ["evt_bike_dusk_high_01", "evt_moto_dusk_high_01", "evt_moto_dusk_med_01", "evt_bike_dusk_high_02", "evt_moto_dusk_crit_01", "evt_bike_dusk_med_01"],
+      "filters": {"lighting": "dusk", "vru_class": ["bicycle", "motorcycle"]}
+    },
+    {
+      "id": "q008",
+      "query": "Which critical pedestrian incidents occurred at crosswalks during day?",
+      "expected_event_ids": ["evt_ped_cross_day_crit_01", "evt_ped_cross_day_crit_02"],
+      "filters": {"vru_class": "person", "severity": "CRITICAL", "zone": "crosswalk", "lighting": "day"}
+    },
+    {
+      "id": "q009",
+      "query": "List high severity motorcycle incidents in ego lane at night",
+      "expected_event_ids": ["evt_moto_egolane_night_high_01", "evt_moto_egolane_night_high_02"],
+      "filters": {"vru_class": "motorcycle", "severity": "HIGH", "zone": "ego_lane", "lighting": "night"}
+    },
+    {
+      "id": "q010",
+      "query": "Find cyclist incidents with TTC under 2 seconds",
+      "expected_event_ids": ["evt_bike_ttc_under2_01", "evt_bike_ttc_under2_02", "evt_bike_ttc_under2_03", "evt_bike_ttc_under2_04"],
+      "filters": {"vru_class": "bicycle", "max_ttc_sec": 2.0}
+    },
+    {
+      "id": "q011",
+      "query": "Show critical incidents at intersections during dusk",
+      "expected_event_ids": ["evt_inter_dusk_crit_01", "evt_inter_dusk_crit_02", "evt_inter_dusk_crit_03"],
+      "filters": {"zone": "intersection", "severity": "CRITICAL", "lighting": "dusk"}
+    },
+    {
+      "id": "q012",
+      "query": "List all pedestrian incidents from cam_02 with high severity",
+      "expected_event_ids": ["evt_cam02_ped_high_01", "evt_cam02_ped_high_02"],
+      "filters": {"camera_id": "cam_02", "vru_class": "person", "severity": "HIGH"}
+    },
+    {
+      "id": "q013",
+      "query": "Show me bicycle near-misses at bike lanes during day",
+      "expected_event_ids": ["evt_bike_blane_day_01", "evt_bike_blane_day_02", "evt_bike_blane_day_03"],
+      "filters": {"vru_class": "bicycle", "zone": "bike_lane", "lighting": "day"}
+    },
+    {
+      "id": "q014",
+      "query": "What critical incidents involved motorcycles at night?",
+      "expected_event_ids": ["evt_moto_night_crit_01", "evt_moto_night_crit_02"],
+      "filters": {"vru_class": "motorcycle", "severity": "CRITICAL", "lighting": "night"}
+    },
+    {
+      "id": "q015",
+      "query": "Find high severity incidents with TTC under 3 seconds",
+      "expected_event_ids": ["evt_high_ttc_under3_01", "evt_high_ttc_under3_02", "evt_high_ttc_under3_03", "evt_high_ttc_under3_04", "evt_high_ttc_under3_05"],
+      "filters": {"severity": "HIGH", "max_ttc_sec": 3.0}
+    },
+    {
+      "id": "q016",
+      "query": "Show critical pedestrian incidents at dusk",
+      "expected_event_ids": ["evt_ped_dusk_crit_01", "evt_ped_dusk_crit_02"],
+      "filters": {"vru_class": "person", "severity": "CRITICAL", "lighting": "dusk"}
+    },
+    {
+      "id": "q017",
+      "query": "List all motorcycle incidents at intersections",
+      "expected_event_ids": ["evt_moto_inter_01", "evt_moto_inter_02", "evt_moto_inter_03", "evt_moto_inter_04"],
+      "filters": {"vru_class": "motorcycle", "zone": "intersection"}
+    },
+    {
+      "id": "q018",
+      "query": "Show high severity cyclist incidents at night in intersections",
+      "expected_event_ids": ["evt_bike_night_inter_high_01", "evt_bike_night_inter_high_02"],
+      "filters": {"vru_class": "bicycle", "severity": "HIGH", "lighting": "night", "zone": "intersection"}
+    },
+    {
+      "id": "q019",
+      "query": "Find critical incidents from cam_03",
+      "expected_event_ids": ["evt_cam03_crit_01", "evt_cam03_crit_02"],
+      "filters": {"camera_id": "cam_03", "severity": "CRITICAL"}
+    },
+    {
+      "id": "q020",
+      "query": "Show pedestrian near-misses with TTC under 1 second",
+      "expected_event_ids": ["evt_ped_ttc_under1_01", "evt_ped_ttc_under1_02"],
+      "filters": {"vru_class": "person", "max_ttc_sec": 1.0}
+    },
+    {
+      "id": "q021",
+      "query": "Find high severity cyclist incidents in bike lanes at night",
+      "expected_event_ids": ["evt_bike_blane_night_high_01", "evt_bike_blane_night_high_02"],
+      "filters": {"vru_class": "bicycle", "severity": "HIGH", "zone": "bike_lane", "lighting": "night"}
+    },
+    {
+      "id": "q022",
+      "query": "Show motorcycle incidents at crosswalks during dusk",
+      "expected_event_ids": ["evt_moto_cross_dusk_01", "evt_moto_cross_dusk_02"],
+      "filters": {"vru_class": "motorcycle", "zone": "crosswalk", "lighting": "dusk"}
+    },
+    {
+      "id": "q023",
+      "query": "Find all critical incidents from camera cam_01",
+      "expected_event_ids": ["evt_cam01_crit_01", "evt_cam01_crit_02"],
+      "filters": {"camera_id": "cam_01", "severity": "CRITICAL"}
+    },
+    {
+      "id": "q024",
+      "query": "Show pedestrian incidents at ego lane during day",
+      "expected_event_ids": ["evt_ped_egolane_day_01", "evt_ped_egolane_day_02"],
+      "filters": {"vru_class": "person", "zone": "ego_lane", "lighting": "day"}
+    },
+    {
+      "id": "q025",
+      "query": "List all high severity incidents at crosswalks during night",
+      "expected_event_ids": ["evt_cross_night_high_01", "evt_cross_night_high_02", "evt_cross_night_high_03", "evt_cross_night_high_04"],
+      "filters": {"zone": "crosswalk", "severity": "HIGH", "lighting": "night"}
+    },
+    {
+      "id": "q026",
+      "query": "Show critical bicycle incidents at intersections during day",
+      "expected_event_ids": ["evt_bike_inter_day_crit_01", "evt_bike_inter_day_crit_02"],
+      "filters": {"vru_class": "bicycle", "severity": "CRITICAL", "zone": "intersection", "lighting": "day"}
+    },
+    {
+      "id": "q027",
+      "query": "Find all pedestrian incidents from cam_04 with TTC under 2s",
+      "expected_event_ids": ["evt_cam04_ped_ttc2_01", "evt_cam04_ped_ttc2_02"],
+      "filters": {"camera_id": "cam_04", "vru_class": "person", "max_ttc_sec": 2.0}
+    },
+    {
+      "id": "q028",
+      "query": "Show high severity motorcycle incidents at dusk in ego lane",
+      "expected_event_ids": ["evt_moto_dusk_egolane_high_01"],
+      "filters": {"vru_class": "motorcycle", "severity": "HIGH", "lighting": "dusk", "zone": "ego_lane"}
+    },
+    {
+      "id": "q029",
+      "query": "Find all critical incidents at bike lanes",
+      "expected_event_ids": ["evt_blane_crit_01", "evt_blane_crit_02"],
+      "filters": {"zone": "bike_lane", "severity": "CRITICAL"}
+    },
+    {
+      "id": "q030",
+      "query": "Show pedestrian near-misses at night with TTC under 3 seconds",
+      "expected_event_ids": ["evt_ped_night_ttc3_01", "evt_ped_night_ttc3_02", "evt_ped_night_ttc3_03"],
+      "filters": {"vru_class": "person", "lighting": "night", "max_ttc_sec": 3.0}
+    },
+    {
+      "id": "q031",
+      "query": "Find all cyclist incidents from cam_05",
+      "expected_event_ids": ["evt_cam05_bike_01", "evt_cam05_bike_02", "evt_cam05_bike_03"],
+      "filters": {"camera_id": "cam_05", "vru_class": "bicycle"}
+    },
+    {
+      "id": "q032",
+      "query": "Show high severity incidents with TTC under 2 seconds at intersections",
+      "expected_event_ids": ["evt_inter_high_ttc2_01", "evt_inter_high_ttc2_02"],
+      "filters": {"severity": "HIGH", "max_ttc_sec": 2.0, "zone": "intersection"}
+    },
+    {
+      "id": "q033",
+      "query": "List critical pedestrian incidents at crosswalks from cam_02",
+      "expected_event_ids": ["evt_cam02_ped_cross_crit_01"],
+      "filters": {"camera_id": "cam_02", "vru_class": "person", "severity": "CRITICAL", "zone": "crosswalk"}
+    },
+    {
+      "id": "q034",
+      "query": "Show all motorcycle incidents during day",
+      "expected_event_ids": ["evt_moto_day_01", "evt_moto_day_02", "evt_moto_day_03", "evt_moto_day_04", "evt_moto_day_05"],
+      "filters": {"vru_class": "motorcycle", "lighting": "day"}
+    },
+    {
+      "id": "q035",
+      "query": "Find high severity pedestrian incidents at ego lane during dusk",
+      "expected_event_ids": ["evt_ped_dusk_egolane_high_01", "evt_ped_dusk_egolane_high_02"],
+      "filters": {"vru_class": "person", "severity": "HIGH", "zone": "ego_lane", "lighting": "dusk"}
+    },
+    {
+      "id": "q036",
+      "query": "Show all critical incidents at intersections during day",
+      "expected_event_ids": ["evt_inter_day_crit_01", "evt_inter_day_crit_02"],
+      "filters": {"severity": "CRITICAL", "zone": "intersection", "lighting": "day"}
+    },
+    {
+      "id": "q037",
+      "query": "Find all cyclist incidents at night",
+      "expected_event_ids": ["evt_bike_night_01", "evt_bike_night_02", "evt_bike_night_03", "evt_bike_night_04", "evt_bike_night_05", "evt_bike_night_06"],
+      "filters": {"vru_class": "bicycle", "lighting": "night"}
+    },
+    {
+      "id": "q038",
+      "query": "Show critical incidents with TTC under 1 second",
+      "expected_event_ids": ["evt_ttc_under1_crit_01", "evt_ttc_under1_crit_02"],
+      "filters": {"severity": "CRITICAL", "max_ttc_sec": 1.0}
+    },
+    {
+      "id": "q039",
+      "query": "List all pedestrian incidents at crosswalks",
+      "expected_event_ids": ["evt_ped_cross_01", "evt_ped_cross_02", "evt_ped_cross_03", "evt_ped_cross_04", "evt_ped_cross_05"],
+      "filters": {"vru_class": "person", "zone": "crosswalk"}
+    },
+    {
+      "id": "q040",
+      "query": "Find high severity motorcycle incidents at night in bike lanes",
+      "expected_event_ids": ["evt_moto_night_blane_high_01", "evt_moto_night_blane_high_02"],
+      "filters": {"vru_class": "motorcycle", "severity": "HIGH", "lighting": "night", "zone": "bike_lane"}
+    },
+    {
+      "id": "q041",
+      "query": "Show all critical incidents from cam_06",
+      "expected_event_ids": ["evt_cam06_crit_01", "evt_cam06_crit_02"],
+      "filters": {"camera_id": "cam_06", "severity": "CRITICAL"}
+    },
+    {
+      "id": "q042",
+      "query": "Find all pedestrian incidents at dusk with high severity",
+      "expected_event_ids": ["evt_ped_dusk_high_01", "evt_ped_dusk_high_02", "evt_ped_dusk_high_03"],
+      "filters": {"vru_class": "person", "lighting": "dusk", "severity": "HIGH"}
+    },
+    {
+      "id": "q043",
+      "query": "Show all motorcycle near-misses at crosswalks",
+      "expected_event_ids": ["evt_moto_cross_01", "evt_moto_cross_02", "evt_moto_cross_03"],
+      "filters": {"vru_class": "motorcycle", "zone": "crosswalk"}
+    },
+    {
+      "id": "q044",
+      "query": "Find critical cyclist incidents at night in bike lanes",
+      "expected_event_ids": ["evt_bike_night_blane_crit_01", "evt_bike_night_blane_crit_02"],
+      "filters": {"vru_class": "bicycle", "severity": "CRITICAL", "lighting": "night", "zone": "bike_lane"}
+    },
+    {
+      "id": "q045",
+      "query": "Show all high severity incidents at ego lane during day",
+      "expected_event_ids": ["evt_egolane_day_high_01", "evt_egolane_day_high_02", "evt_egolane_day_high_03", "evt_egolane_day_high_04"],
+      "filters": {"severity": "HIGH", "zone": "ego_lane", "lighting": "day"}
+    }
+  ],
+  "unanswerable_queries": [
+    {
+      "id": "uq001",
+      "query": "What will be the weather tomorrow at the intersection?",
+      "reason": "Future weather prediction not in incident database"
+    },
+    {
+      "id": "uq002",
+      "query": "How many accidents happened last year in New York City?",
+      "reason": "Aggregate historical statistics not stored per-incident"
+    },
+    {
+      "id": "uq003",
+      "query": "What is the driver's name in the red car from incident evt_123?",
+      "reason": "PII not stored in incident records"
+    },
+    {
+      "id": "uq004",
+      "query": "Predict which intersection will have the most incidents next month",
+      "reason": "Predictive analytics not supported"
+    },
+    {
+      "id": "uq005",
+      "query": "What was the exact speed of the vehicle in incident evt_456?",
+      "reason": "Vehicle speed not measured in current pipeline"
+    },
+    {
+      "id": "uq006",
+      "query": "Show me incidents that happened on a Tuesday",
+      "reason": "Day-of-week not indexed in current schema"
+    },
+    {
+      "id": "uq007",
+      "query": "Compare incident rates between January and February",
+      "reason": "Temporal aggregation not implemented"
+    },
+    {
+      "id": "uq008",
+      "query": "What is the average age of pedestrians in incidents?",
+      "reason": "Demographic data not collected"
+    },
+    {
+      "id": "uq009",
+      "query": "Show incidents caused by distracted driving",
+      "reason": "Root cause analysis not in current pipeline"
+    },
+    {
+      "id": "uq010",
+      "query": "What is the license plate of the vehicle in latest incident?",
+      "reason": "License plate OCR not implemented"
+    },
+    {
+      "id": "uq011",
+      "query": "How many incidents involved electric scooters?",
+      "reason": "E-scooter class not in VRU taxonomy (only person, bicycle, motorcycle)"
+    },
+    {
+      "id": "uq012",
+      "query": "Show incidents with airbag deployment",
+      "reason": "Vehicle telemetry not integrated"
+    },
+    {
+      "id": "uq013",
+      "query": "Which incidents had police reports filed?",
+      "reason": "Police report linkage not in database"
+    },
+    {
+      "id": "uq014",
+      "query": "What is the insurance claim amount for incident evt_789?",
+      "reason": "Insurance data not stored"
+    },
+    {
+      "id": "uq015",
+      "query": "Predict the next near-miss location based on history",
+      "reason": "Predictive modeling not in scope"
+    }
+  ]
+}

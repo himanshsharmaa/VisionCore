@@ -1,0 +1,114 @@
+[project]
+name = "visioncore"
+version = "0.1.0"
+description = "Production-grade VRU Detection, Hybrid RAG, and Automated Dual-Layer Evaluation Platform"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "pydantic>=2.6.0",
+    "pydantic-settings>=2.1.0",
+    "pymongo>=4.6.0",
+    "ultralytics>=8.2.0",
+    "opencv-python>=4.9.0",
+    "numpy>=1.26.0",
+    "sentence-transformers>=3.0.0",
+    "onnxruntime>=1.17.0",
+    "httpx>=0.26.0",
+    "python-dotenv>=1.0.0",
+    "python-multipart>=0.0.6",
+    "streamlit>=1.31.0",
+    "deepeval>=1.0.0",
+    "ruff>=0.3.0",
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "tenacity>=8.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pre-commit>=3.6.0",
+    "mypy>=1.8.0",
+    "types-requests>=2.31.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["visioncore*"]
+exclude = ["artifacts*", "tests*", "scripts*", "docs*", "models*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["visioncore"]
+exclude = [".git", "__pycache__", ".venv", ".venv_viva", "venv", "artifacts", "VisionCore_Portable", "*.egg-info", "dist", "build"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "SIM", # flake8-simplify
+    "T20", # print statements
+]
+ignore = [
+    "S101", # assert used in tests
+    "T201", # print in tests/scripts
+]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "T201"]
+"scripts/*" = ["T201"]
+"visioncore/rag/generator.py" = ["E501"]
+"visioncore/rag/retriever.py" = ["E501"]
+"visioncore/rag/query_parser.py" = ["E501"]
+"scripts/seed_eval_db.py" = ["E501"]
+"visioncore/evals/eval_cv.py" = ["E501"]
+"visioncore/evals/eval_rag.py" = ["E501"]
+"visioncore/viva/*" = ["E501"]
+"viva_app.py" = ["E501"]
+"tests/test_viva.py" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "lf"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short --strict-markers -ra"
+markers = [
+    "unit: Unit tests",
+    "integration: Integration tests",
+    "slow: Slow tests",
+    "cv: Computer vision tests",
+    "rag: RAG tests",
+    "api: API tests",
+]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+strict_optional = true
+show_error_codes = true
+namespace_packages = true
+explicit_package_bases = true

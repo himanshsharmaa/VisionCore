@@ -1,0 +1,151 @@
+# Render Blueprint for VisionCore
+# Deploy with: render blueprint launch -c render.yaml
+# Or manually create services in Render dashboard using this config
+
+services:
+  # MongoDB - Use MongoDB Atlas M0 Free Tier instead for production
+  # This is a placeholder for local development
+  - type: pserv
+    name: visioncore-mongodb
+    env: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: mongod
+    plan: free
+    envVars:
+      - key: MONGO_INITDB_DATABASE
+        value: visioncore
+
+  # Qdrant Vector Store
+  - type: pserv
+    name: visioncore-qdrant
+    env: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: qdrant
+    plan: free
+    envVars:
+      - key: QDRANT_HOST
+        value: qdrant
+      - key: QDRANT_PORT
+        value: "6333"
+
+  # VisionCore API Server
+  - type: web
+    name: visioncore-api
+    env: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: uvicorn visioncore.api.main:app --host 0.0.0.0 --port 8000
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: MONGODB_URI
+        sync: false  # Set in Render dashboard from MongoDB Atlas connection string
+      - key: MONGODB_DB
+        value: visioncore
+      - key: VECTOR_BACKEND
+        value: qdrant
+      - key: QDRANT_HOST
+        value: visioncore-qdrant
+      - key: QDRANT_PORT
+        value: "6333"
+      - key: QDRANT_COLLECTION
+        value: incidents
+      - key: YOLO_MODEL_PATH
+        value: models/yolov8n.onnx
+      - key: YOLO_DEVICE
+        value: gpu
+      - key: YOLO_CONF_THRESHOLD
+        value: "0.25"
+      - key: YOLO_IOU_THRESHOLD
+        value: "0.45"
+      - key: LLM_PROVIDER
+        value: ollama
+      - key: OLLAMA_BASE_URL
+        value: "http://localhost:11434"  # Update if Ollama runs elsewhere
+      - key: OLLAMA_MODEL
+        value: llama3.1:8b
+      - key: OLLAMA_TEMPERATURE
+        value: "0.1"
+      - key: RAG_RETRIEVAL_MODE
+        value: hybrid_rerank
+      - key: RAG_TOP_K
+        value: "20"
+      - key: RAG_RERANK_TOP_K
+        value: "5"
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: API_PORT
+        value: "8000"
+      - key: LOG_LEVEL
+        value: INFO
+    # Optional: Auto-deploy on push to main
+    autoDeploy: true
+
+  # VisionCore Streamlit UI
+  - type: web
+    name: visioncore-ui
+    env: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: streamlit run visioncore/ui/dashboard.py --server.port=8501 --server.address=0.0.0.0
+    plan: starter
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: API_BASE
+        fromService:
+          name: visioncore-api
+          type: web
+          property: hostport
+    # Optional: Auto-deploy on push to main
+    autoDeploy: true
+
+  # Optional: Ollama for local LLM (requires paid plan for GPU)
+  # - type: pserv
+  #   name: visioncore-ollama
+  #   env: docker
+  #   image: ollama/ollama:latest
+  #   plan: starter
+  #   envVars:
+  #     - key: OLLAMA_HOST
+    #       value: 0.0.0.0
+    #     - key: OLLAMA_PORT
+    #       value: "11434"
+
+databases: []
+
+# ==============================================================================
+# DEPLOYMENT CHECKLIST (Manual steps after blueprint launch)
+# ==============================================================================
+# 1. MongoDB Atlas M0 Free Tier Setup:
+#    - Create cluster at cloud.mongodb.com
+#    - Create database user and get connection string
+#    - Set MONGODB_URI in visioncore-api env vars (Render dashboard)
+#    - Whitelist Render IPs (or 0.0.0.0/0 for dev)
+#    - Create database "visioncore"
+#    - Create Atlas Vector Search index using atlas_vector_index.json
+#
+# 2. Ollama Setup (for local LLM):
+#    - Option A: Run Ollama locally and use SSH tunnel
+#    - Option B: Deploy Ollama on separate GPU instance (RunPod, Lambda Labs, etc.)
+#    - Update OLLAMA_BASE_URL in visioncore-api env vars
+#    - Pull model: ollama pull llama3.1:8b
+#
+# 3. Atlas Vector Search Index:
+#    - Go to Atlas > Search > Create Index
+#    - Use JSON from atlas_vector_index.json
+#    - Database: visioncore, Collection: incidents
+#    - Field mappings match IncidentDocument schema
+#
+# 4. Render Deployment:
+#    - Connect GitHub repo to Render
+#    - Blueprint will create services automatically
+#    - Set MONGODB_URI in visioncore-api env vars
+#    - Deploy!
+#
+# 5. Verify Deployment:
+#    - API health: https://your-api.onrender.com/health
+#    - UI: https://your-ui.onrender.com
+#    - Test ingestion: POST /api/v1/ingest/video
+#    - Test RAG: POST /api/v1/rag/query

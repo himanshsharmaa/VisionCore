@@ -1,0 +1,160 @@
+# VisionCore Production Docker Compose
+# Usage: docker-compose -f docker-compose.prod.yml up -d
+
+version: "3.9"
+
+services:
+  # MongoDB for document storage (use Atlas in production)
+  mongodb:
+    image: mongo:7.0
+    container_name: visioncore-mongodb-prod
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+    environment:
+      - MONGO_INITDB_DATABASE=visioncore
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - visioncore-network
+
+  # Qdrant for local vector storage (use Atlas Vector Search in production)
+  qdrant:
+    image: qdrant/qdrant:v1.9.0
+    container_name: visioncore-qdrant-prod
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - visioncore-network
+
+  # VisionCore API Server
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: visioncore-api-prod
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017
+      - MONGODB_DB=visioncore
+      - VECTOR_BACKEND=qdrant
+      - QDRANT_HOST=qdrant
+      - QDRANT_PORT=6333
+      - QDRANT_COLLECTION=incidents
+      - YOLO_MODEL_PATH=models/yolov8n.onnx
+      - YOLO_DEVICE=cpu
+      - YOLO_CONF_THRESHOLD=0.25
+      - YOLO_IOU_THRESHOLD=0.45
+      - LLM_PROVIDER=ollama
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - OLLAMA_MODEL=llama3.1:8b
+      - OLLAMA_TEMPERATURE=0.1
+      - RAG_RETRIEVAL_MODE=hybrid_rerank
+      - RAG_TOP_K=20
+      - RAG_RERANK_TOP_K=5
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - LOG_LEVEL=INFO
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - visioncore-network
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+
+  # VisionCore Streamlit UI
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: visioncore-ui-prod
+    ports:
+      - "8501:8501"
+    environment:
+      - API_BASE=http://api:8000
+      - STREAMLIT_SERVER_PORT=8501
+      - STREAMLIT_SERVER_ADDRESS=0.0.0.0
+      - STREAMLIT_SERVER_HEADLESS=true
+      - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+    command: streamlit run visioncore/ui/dashboard.py --server.port=8501 --server.address=0.0.0.0
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - visioncore-network
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+
+  # Ollama for local LLM inference (optional - run on host for better performance)
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: visioncore-ollama-prod
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   restart: unless-stopped
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         memory: 8G
+  #   networks:
+  #     - visioncore-network
+
+volumes:
+  mongodb_data:
+    driver: local
+  mongodb_config:
+    driver: local
+  qdrant_data:
+    driver: local
+  # ollama_data:
+  #   driver: local
+
+networks:
+  visioncore-network:
+    driver: bridge
+    name: visioncore-prod-network

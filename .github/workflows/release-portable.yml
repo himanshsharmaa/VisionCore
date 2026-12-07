@@ -1,0 +1,76 @@
+# VisionCore Portable Windows Release Workflow
+# Builds zero-install VisionCore_Portable.zip on Windows and publishes to GitHub Releases.
+
+name: Release Portable Windows Bundle
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish VisionCore_Portable.zip
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build zero-install portable bundle
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_portable_bundle.ps1
+
+      - name: Verify isolated portable runtime
+        shell: pwsh
+        run: |
+          $env:PYTHONNOUSERSITE = "1"
+          $env:PYTHONDONTWRITEBYTECODE = "1"
+          Push-Location .\VisionCore_Portable
+          try {
+            $pyCode = @(
+              "import sys",
+              "import numpy as np",
+              "import onnxruntime as ort",
+              "import cv2",
+              "import streamlit",
+              "import visioncore.viva.onnx_detector as od",
+              "import visioncore.viva.risk_engine",
+              "import visioncore.viva.overlay",
+              "import visioncore.viva.store_and_rag",
+              "bad = ('torch', 'ultralytics', 'pymongo', 'qdrant_client', 'sentence_transformers')",
+              "assert not any(m in sys.modules for m in bad)",
+              "det = od.ONNXYOLODetector('models/yolov8n.onnx')",
+              "res = det.predict(np.zeros((640, 640, 3), dtype=np.uint8), frame_idx=0, timestamp_sec=0.0)",
+              "assert isinstance(res.detections, tuple)",
+              "print('Isolated runtime & ONNX check PASSED:', sys.executable)"
+            ) -join "; "
+            .\runtime\python.exe -c $pyCode
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          finally {
+            Pop-Location
+          }
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: VisionCore_Portable.zip
+          generate_release_notes: true
+          body: |
+            ## VisionCore Portable Viva Edition (Zero-Install Windows Bundle)
+
+            Run real-time traffic accident & near-miss detection, 3-frame evidence logging, and offline Cited Safety RAG on **any Windows 10/11 CPU laptop** — **no Python, Docker, MongoDB, or GPU installation required**.
+
+            ### 3-Step Quick Launch
+            1. **Download** `VisionCore_Portable.zip` from the Assets below.
+            2. **Extract All** (right-click `VisionCore_Portable.zip` -> *Extract All...* — do not run from inside the ZIP preview).
+            3. **Double-click `START_VISIONCORE.bat`** inside the extracted `VisionCore_Portable` folder (if Windows SmartScreen appears, click *More info* -> *Run anyway*).
+
+            The dashboard opens automatically at `http://localhost:8501`.

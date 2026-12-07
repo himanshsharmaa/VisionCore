@@ -1,0 +1,79 @@
+version: "3.9"
+
+services:
+  # MongoDB for document storage and Atlas Vector Search (local fallback)
+  mongodb:
+    image: mongo:7.0
+    container_name: visioncore-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+    environment:
+      - MONGO_INITDB_DATABASE=visioncore
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - visioncore-network
+
+  # Qdrant for local vector storage (development)
+  qdrant:
+    image: qdrant/qdrant:v1.9.0
+    container_name: visioncore-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - visioncore-network
+
+  # Ollama for local LLM inference (optional - run separately if needed)
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: visioncore-ollama
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   healthcheck:
+  #     test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 3
+  #     start_period: 30s
+  #   restart: unless-stopped
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         memory: 8G
+  #   networks:
+  #     - visioncore-network
+
+volumes:
+  mongodb_data:
+    driver: local
+  mongodb_config:
+    driver: local
+  qdrant_data:
+    driver: local
+  # ollama_data:
+  #   driver: local
+
+networks:
+  visioncore-network:
+    driver: bridge
+    name: visioncore-network
