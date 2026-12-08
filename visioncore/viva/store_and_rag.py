@@ -47,6 +47,17 @@ class VivaIncident(BaseModel):
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
     )
+    # Additive speed & fault attribution fields (safe defaults for existing records)
+    involved_speeds_kmh: dict[str, float] = Field(default_factory=dict)
+    max_impact_speed_kmh: float = 0.0
+    faulty_party: str = ""
+    affected_party: str = ""
+    fault_confidence: str = ""
+    fault_score: int = 0
+    fault_reason: str = ""
+    fault_disclaimer: str = (
+        "Preliminary computer-vision heuristic estimate based on monocular trajectory & speed."
+    )
 
 
 class RAGCopilotResponse(BaseModel):
@@ -107,14 +118,48 @@ class VivaIncidentStore:
                     lighting TEXT NOT NULL,
                     summary_text TEXT NOT NULL,
                     screenshots_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    max_impact_speed_kmh REAL DEFAULT 0.0,
+                    involved_speeds_json TEXT DEFAULT '{}',
+                    faulty_party TEXT DEFAULT '',
+                    affected_party TEXT DEFAULT '',
+                    fault_confidence TEXT DEFAULT '',
+                    fault_score INTEGER DEFAULT 0,
+                    fault_reason TEXT DEFAULT '',
+                    fault_disclaimer TEXT DEFAULT 'Preliminary computer-vision heuristic estimate based on monocular trajectory & speed.'
                 )
                 """
             )
+            # Idempotent migration for existing databases created prior to v1.2 telemetry schema
+            existing_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(incidents)").fetchall()
+            }
+            migrations = {
+                "max_impact_speed_kmh": "REAL DEFAULT 0.0",
+                "involved_speeds_json": "TEXT DEFAULT '{}'",
+                "faulty_party": "TEXT DEFAULT ''",
+                "affected_party": "TEXT DEFAULT ''",
+                "fault_confidence": "TEXT DEFAULT ''",
+                "fault_score": "INTEGER DEFAULT 0",
+                "fault_reason": "TEXT DEFAULT ''",
+                "fault_disclaimer": (
+                    "TEXT DEFAULT 'Preliminary computer-vision heuristic estimate based on monocular trajectory & speed.'"
+                ),
+            }
+            for col_name, col_def in migrations.items():
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE incidents ADD COLUMN {col_name} {col_def}")
             conn.commit()
 
     @staticmethod
     def _row_to_incident(row: sqlite3.Row) -> VivaIncident:
+        keys = set(row.keys())
+        raw_speeds = row["involved_speeds_json"] if "involved_speeds_json" in keys else "{}"
+        try:
+            speeds_map = json.loads(raw_speeds or "{}")
+        except Exception:
+            speeds_map = {}
+
         return VivaIncident(
             event_id=row["event_id"],
             video_name=row["video_name"],
@@ -130,6 +175,21 @@ class VivaIncidentStore:
             summary_text=row["summary_text"],
             screenshots=json.loads(row["screenshots_json"]),
             created_at=row["created_at"],
+            involved_speeds_kmh={str(k): float(v) for k, v in speeds_map.items()},
+            max_impact_speed_kmh=float(row["max_impact_speed_kmh"] or 0.0)
+            if "max_impact_speed_kmh" in keys
+            else 0.0,
+            faulty_party=(row["faulty_party"] or "") if "faulty_party" in keys else "",
+            affected_party=(row["affected_party"] or "") if "affected_party" in keys else "",
+            fault_confidence=(row["fault_confidence"] or "") if "fault_confidence" in keys else "",
+            fault_score=int(row["fault_score"] or 0) if "fault_score" in keys else 0,
+            fault_reason=(row["fault_reason"] or "") if "fault_reason" in keys else "",
+            fault_disclaimer=(
+                row["fault_disclaimer"]
+                or "Preliminary computer-vision heuristic estimate based on monocular trajectory & speed."
+            )
+            if "fault_disclaimer" in keys
+            else "Preliminary computer-vision heuristic estimate based on monocular trajectory & speed.",
         )
 
     def _sync_json_unlocked(self, conn: sqlite3.Connection) -> None:
@@ -148,8 +208,11 @@ class VivaIncidentStore:
                     event_id, video_name, event_type, severity,
                     video_timestamp_sec, involved_objects_json, min_ttc_sec,
                     overlap_iou, speed_drop_pct, risk_score, lighting,
-                    summary_text, screenshots_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    summary_text, screenshots_json, created_at,
+                    max_impact_speed_kmh, involved_speeds_json,
+                    faulty_party, affected_party, fault_confidence,
+                    fault_score, fault_reason, fault_disclaimer
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(event_id) DO UPDATE SET
                     video_name=excluded.video_name,
                     event_type=excluded.event_type,
@@ -162,7 +225,15 @@ class VivaIncidentStore:
                     risk_score=excluded.risk_score,
                     lighting=excluded.lighting,
                     summary_text=excluded.summary_text,
-                    screenshots_json=excluded.screenshots_json
+                    screenshots_json=excluded.screenshots_json,
+                    max_impact_speed_kmh=excluded.max_impact_speed_kmh,
+                    involved_speeds_json=excluded.involved_speeds_json,
+                    faulty_party=excluded.faulty_party,
+                    affected_party=excluded.affected_party,
+                    fault_confidence=excluded.fault_confidence,
+                    fault_score=excluded.fault_score,
+                    fault_reason=excluded.fault_reason,
+                    fault_disclaimer=excluded.fault_disclaimer
                 """,
                 (
                     incident.event_id,
@@ -179,6 +250,14 @@ class VivaIncidentStore:
                     incident.summary_text,
                     json.dumps(incident.screenshots),
                     incident.created_at,
+                    incident.max_impact_speed_kmh,
+                    json.dumps(incident.involved_speeds_kmh),
+                    incident.faulty_party,
+                    incident.affected_party,
+                    incident.fault_confidence,
+                    incident.fault_score,
+                    incident.fault_reason,
+                    incident.fault_disclaimer,
                 ),
             )
             conn.commit()
@@ -291,6 +370,40 @@ def generate_html_report(
         sev_cls = f"sev-{inc.severity.lower()}"
         ttc_disp = f"{inc.min_ttc_sec:.2f}s" if inc.min_ttc_sec is not None else "N/A"
         objs_disp = ", ".join(html.escape(o) for o in inc.involved_objects) or "N/A"
+        max_spd_disp = (
+            f"{inc.max_impact_speed_kmh:.1f} km/h" if inc.max_impact_speed_kmh > 0 else "N/A"
+        )
+
+        fault_html = ""
+        if inc.faulty_party or inc.involved_speeds_kmh:
+            spd_cells = "".join(
+                f'<span class="spd-chip">{html.escape(obj)}: <strong>{spd:.1f} km/h</strong></span>'
+                for obj, spd in inc.involved_speeds_kmh.items()
+            )
+            fault_badge = (
+                f'<div class="fault-head"><span class="badge {badge_cls}">Likely Faulty Party: {html.escape(inc.faulty_party)}</span> '
+                f'<span class="badge sev-medium">Confidence: {html.escape(inc.fault_confidence or "N/A")} ({inc.fault_score}/100)</span></div>'
+                if inc.faulty_party
+                else ""
+            )
+            reason_line = (
+                f'<div class="fault-reason">{html.escape(inc.fault_reason)}</div>'
+                if inc.fault_reason
+                else ""
+            )
+            spd_line = (
+                f'<div class="spd-row"><span class="spd-lbl">Est. Speed (km/h):</span> {spd_cells}</div>'
+                if spd_cells
+                else ""
+            )
+            disc_line = (
+                f'<div class="fault-disc">{html.escape(inc.fault_disclaimer)}</div>'
+                if inc.faulty_party
+                else ""
+            )
+            fault_html = (
+                f'<div class="fault-box">{fault_badge}{reason_line}{spd_line}{disc_line}</div>'
+            )
 
         shot_blocks: list[str] = []
         for slot_key, slot_label in (
@@ -334,8 +447,10 @@ def generate_html_report(
                 </div>
               </div>
               <p class="summary">{html.escape(inc.summary_text)}</p>
+              {fault_html}
               <div class="metrics">
                 <div><span>Involved</span><strong>{objs_disp}</strong></div>
+                <div><span>Est. Speed (Max)</span><strong>{max_spd_disp}</strong></div>
                 <div><span>Risk Score</span><strong>{inc.risk_score}/100</strong></div>
                 <div><span>Min TTC</span><strong>{ttc_disp}</strong></div>
                 <div><span>Overlap IoU</span><strong>{inc.overlap_iou:.2f}</strong></div>
@@ -415,6 +530,13 @@ def generate_html_report(
   .shot img {{ width: 100%; height: auto; border-radius: 6px; display: block; }}
   .missing-box {{ padding: 40px 10px; text-align: center; color: var(--muted); font-size: 0.85rem; }}
   .empty {{ color: var(--muted); text-align: center; padding: 36px; border: 1px dashed var(--border); border-radius: 12px; }}
+  .fault-box {{ background: #0d1423; border: 1px solid var(--border); border-left: 3px solid var(--red); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }}
+  .fault-head {{ margin-bottom: 6px; }}
+  .fault-reason {{ font-size: 0.9rem; color: #e2e8f0; margin-bottom: 6px; }}
+  .spd-row {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }}
+  .spd-lbl {{ font-size: 0.78rem; color: var(--muted); text-transform: uppercase; }}
+  .spd-chip {{ background: #131c2e; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-size: 0.82rem; }}
+  .fault-disc {{ margin-top: 6px; font-size: 0.75rem; color: var(--muted); font-style: italic; }}
 </style>
 </head>
 <body>
@@ -623,6 +745,24 @@ _FILTER_VOCAB: set[str] = {
     "day",
     "daytime",
     "daylight",
+    "fault",
+    "faulty",
+    "caused",
+    "cause",
+    "blame",
+    "responsible",
+    "liable",
+    "party",
+    "speed",
+    "speeds",
+    "fast",
+    "faster",
+    "fastest",
+    "speeding",
+    "overspeeding",
+    "velocity",
+    "kmh",
+    "km/h",
 }
 for _aliases in _OBJECT_ALIASES.values():
     _FILTER_VOCAB.update(_aliases)
@@ -681,6 +821,15 @@ def parse_viva_query(query: str) -> tuple[dict[str, Any], list[str]]:
     if ttc_match:
         filters["max_ttc_sec"] = float(ttc_match.group(1))
 
+    if re.search(r"\b(?:fault|faulty|caused|cause|blame|responsible|liable)\b", q_lower):
+        filters["focus"] = "fault_attribution"
+    if re.search(
+        r"\b(?:speed|speeds|fast|faster|fastest|speeding|overspeeding|velocity|kmh|km/h)\b", q_lower
+    ):
+        filters["speed_focus"] = True
+        if re.search(r"\bfastest\b", q_lower):
+            filters["sort_by"] = "speed"
+
     # Extract remaining substantive terms not covered by stopwords/filter vocab/numbers
     tokens = _tokenize(q_lower)
     substantive: list[str] = []
@@ -696,6 +845,7 @@ def parse_viva_query(query: str) -> tuple[dict[str, Any], list[str]]:
 
 
 def _incident_searchable_text(inc: VivaIncident) -> str:
+    speeds_str = " ".join(f"{k} {v:.1f} km/h" for k, v in inc.involved_speeds_kmh.items())
     return " ".join(
         [
             inc.event_id,
@@ -706,6 +856,13 @@ def _incident_searchable_text(inc: VivaIncident) -> str:
             inc.lighting,
             " ".join(inc.involved_objects),
             inc.summary_text,
+            inc.faulty_party,
+            inc.affected_party,
+            inc.fault_reason,
+            speeds_str,
+            f"max speed {inc.max_impact_speed_kmh:.1f} km/h"
+            if inc.max_impact_speed_kmh > 0
+            else "",
         ]
     ).lower()
 
@@ -856,8 +1013,16 @@ class VivaSafetyCopilot:
                 mode="offline_bm25_hybrid",
             )
 
-        ranked = _bm25_rank(query, filtered, top_k=top_k)
-        top_incidents = [inc for inc, _ in ranked]
+        if filters.get("sort_by") == "speed":
+            filtered_sorted = sorted(
+                filtered,
+                key=lambda inc: (inc.max_impact_speed_kmh, inc.risk_score),
+                reverse=True,
+            )
+            top_incidents = filtered_sorted[:top_k]
+        else:
+            ranked = _bm25_rank(query, filtered, top_k=top_k)
+            top_incidents = [inc for inc, _ in ranked]
         cited_ids = [inc.event_id for inc in top_incidents]
 
         cleaned_key = (api_key or "").strip()
@@ -895,12 +1060,22 @@ class VivaSafetyCopilot:
         for inc in top_incidents:
             ttc_str = f"{inc.min_ttc_sec:.2f}s" if inc.min_ttc_sec is not None else "N/A"
             objs = ", ".join(inc.involved_objects)
+            spd_str = (
+                f", Est. Max Speed `{inc.max_impact_speed_kmh:.1f} km/h`"
+                if inc.max_impact_speed_kmh > 0
+                else ""
+            )
+            fault_str = (
+                f" | Likely Faulty Party: **{inc.faulty_party}** ({inc.fault_confidence})"
+                if inc.faulty_party
+                else ""
+            )
             lines.append(
                 f"- **[{inc.event_id}]** `{inc.event_type}` ({inc.severity}, {inc.lighting}) "
                 f"at **{inc.video_timestamp_sec:.1f}s** in `{inc.video_name}` — "
                 f"{objs} | Risk `{inc.risk_score}/100`, TTC `{ttc_str}`, "
-                f"IoU `{inc.overlap_iou:.2f}`, Speed Drop `{inc.speed_drop_pct:.1f}%`. "
-                f"{inc.summary_text}"
+                f"IoU `{inc.overlap_iou:.2f}`, Speed Drop `{inc.speed_drop_pct:.1f}%`"
+                f"{spd_str}{fault_str}. {inc.summary_text}"
             )
 
         latency_ms = (time.perf_counter() - start) * 1000.0
@@ -934,7 +1109,9 @@ class VivaSafetyCopilot:
             context_lines.append(
                 f"[{inc.event_id}] type={inc.event_type}, severity={inc.severity}, "
                 f"video={inc.video_name}, time={inc.video_timestamp_sec:.2f}s, "
-                f"objects={inc.involved_objects}, ttc={ttc}, iou={inc.overlap_iou:.2f}, "
+                f"objects={inc.involved_objects}, speeds_kmh={inc.involved_speeds_kmh}, "
+                f"max_speed_kmh={inc.max_impact_speed_kmh:.1f}, faulty_party={inc.faulty_party}, "
+                f"fault_confidence={inc.fault_confidence}, ttc={ttc}, iou={inc.overlap_iou:.2f}, "
                 f"speed_drop={inc.speed_drop_pct:.1f}%, risk={inc.risk_score}, "
                 f"lighting={inc.lighting}, summary={inc.summary_text}"
             )

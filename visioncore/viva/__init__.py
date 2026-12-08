@@ -12,4 +12,6 @@ __all__ = [
     "risk_engine",
     "overlay",
     "store_and_rag",
+    "telemetry_analytics",
+    "theme",
 ]

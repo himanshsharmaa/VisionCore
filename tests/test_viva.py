@@ -29,6 +29,8 @@ from visioncore.viva.overlay import render_overlay_frame
 from visioncore.viva.risk_engine import (
     EvidenceRingBuffer,
     RiskEngine,
+    Track,
+    TrackPoint,
 )
 from visioncore.viva.store_and_rag import (
     VivaIncident,
@@ -36,6 +38,11 @@ from visioncore.viva.store_and_rag import (
     VivaSafetyCopilot,
     generate_html_report,
     run_viva_self_test,
+)
+from visioncore.viva.telemetry_analytics import (
+    FaultAnalyzer,
+    SpeedEstimator,
+    TrackSpeedSnapshot,
 )
 
 
@@ -205,6 +212,14 @@ def test_two_tier_risk_engine_and_screenshots_and_rag_e2e(tmp_path: Path):
                     lighting=trig.lighting,
                     summary_text=trig.summary_text,
                     screenshots=shots[trig.event_id],
+                    involved_speeds_kmh=trig.involved_speeds_kmh,
+                    max_impact_speed_kmh=trig.max_impact_speed_kmh,
+                    faulty_party=trig.faulty_party,
+                    affected_party=trig.affected_party,
+                    fault_confidence=trig.fault_confidence,
+                    fault_score=trig.fault_score,
+                    fault_reason=trig.fault_reason,
+                    fault_disclaimer=trig.fault_disclaimer,
                 )
             )
 
@@ -275,3 +290,211 @@ def test_viva_self_test_suite():
     assert result["all_passed"] is True
     assert result["rag"]["recall_at_5"] >= 0.90
     assert result["rag"]["abstention_accuracy"] >= 0.95
+
+
+def _make_track(
+    track_id: int,
+    class_id: int,
+    class_name: str,
+    category: str,
+    cx: float,
+    cy: float,
+    w: float,
+    h: float,
+    vx: float,
+    vy: float,
+    t: float = 1.0,
+) -> Track:
+    tr = Track(
+        track_id=track_id,
+        class_id=class_id,
+        class_name=class_name,
+        category=category,  # type: ignore[arg-type]
+        confidence=0.90,
+        bbox_xyxy=(cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0),
+        bbox_xywh=(cx, cy, w, h),
+        last_timestamp_sec=t,
+        vx=vx,
+        vy=vy,
+        hits=8,
+    )
+    for k in range(6, 0, -1):
+        tk = max(0.0, t - k * 0.1)
+        px = cx - vx * (k * 0.1)
+        py = cy - vy * (k * 0.1)
+        tr.history.append(
+            TrackPoint(
+                frame_idx=10 - k,
+                timestamp_sec=tk,
+                cx=px,
+                cy=py,
+                w=w,
+                h=h,
+                bbox_xyxy=(px - w / 2.0, py - h / 2.0, px + w / 2.0, py + h / 2.0),
+                vx=vx,
+                vy=vy,
+            )
+        )
+    return tr
+
+
+def test_speed_estimator_ema_and_calibration():
+    # Car length 90px => 90 / 4.5 = 20 px/m => 200 px/s = 10 m/s = 36.0 km/h
+    est = SpeedEstimator(ema_alpha=0.3, max_speed_kmh=160.0)
+    speeds_over_time: list[float] = []
+    for i in range(6):
+        t = i * 0.1
+        cx = 100.0 + i * 20.0  # 200 px/s rightward
+        tr = _make_track(1, 2, "car", "VEHICLE", cx, 300.0, 90.0, 45.0, 200.0, 0.0, t=t)
+        snaps = est.update([tr], timestamp_sec=t)
+        speeds_over_time.append(snaps[1].current_speed_kmh)
+
+    assert est.effective_px_per_meter == pytest.approx(20.0, abs=0.5)
+    assert speeds_over_time[0] == 0.0
+    assert speeds_over_time[-1] == pytest.approx(36.0, abs=1.5)
+
+    # Manual calibration override + 160 km/h upper clamp
+    est.set_manual_calibration(10.0)
+    assert est.effective_px_per_meter == 10.0
+    fast_tr = _make_track(2, 2, "car", "VEHICLE", 900.0, 300.0, 90.0, 45.0, 6000.0, 0.0, t=1.0)
+    est.update([fast_tr], timestamp_sec=0.9)
+    fast_tr2 = _make_track(2, 2, "car", "VEHICLE", 1500.0, 300.0, 90.0, 45.0, 6000.0, 0.0, t=1.0)
+    snaps_fast = est.update([fast_tr2], timestamp_sec=1.0)
+    assert snaps_fast[2].current_speed_kmh <= 160.0
+
+
+def test_fault_analyzer_attribution_and_ambiguity():
+    analyzer = FaultAnalyzer()
+
+    # 1. Fast car approaching stationary pedestrian -> car clearly faulty with HIGH confidence
+    car = _make_track(4, 2, "car", "VEHICLE", 260.0, 300.0, 90.0, 50.0, 220.0, 0.0)
+    ped = _make_track(9, 0, "person", "VRU", 310.0, 300.0, 30.0, 75.0, 2.0, 0.0)
+    speeds = {
+        4: TrackSpeedSnapshot(4, "car #4", 52.0, 52.0, 15.0),
+        9: TrackSpeedSnapshot(9, "person #9", 3.0, 4.0, 15.0),
+    }
+    res_vru = analyzer.assess_pair(car, ped, speeds=speeds, event_type="ACCIDENT")
+    assert res_vru.faulty_party == "car #4"
+    assert res_vru.affected_party == "person #9"
+    assert res_vru.confidence == "HIGH"
+    assert res_vru.max_impact_speed_kmh == pytest.approx(52.0)
+
+    # 2. Fast rear car rear-ending a slow/stopped front car
+    rear_car = _make_track(1, 2, "car", "VEHICLE", 200.0, 300.0, 90.0, 50.0, 200.0, 0.0)
+    front_car = _make_track(2, 2, "car", "VEHICLE", 260.0, 300.0, 90.0, 50.0, 5.0, 0.0)
+    rear_speeds = {
+        1: TrackSpeedSnapshot(1, "car #1", 48.0, 48.0, 15.0),
+        2: TrackSpeedSnapshot(2, "car #2", 2.0, 2.0, 15.0),
+    }
+    res_rear = analyzer.assess_pair(rear_car, front_car, speeds=rear_speeds, event_type="ACCIDENT")
+    assert res_rear.faulty_party == "car #1"
+    assert res_rear.affected_party == "car #2"
+    assert res_rear.confidence == "HIGH"
+
+    # 3. Symmetric head-on/identical kinematics -> Undetermined (Shared / Ambiguous)
+    car_l = _make_track(10, 2, "car", "VEHICLE", 250.0, 300.0, 90.0, 50.0, 120.0, 0.0)
+    car_r = _make_track(11, 2, "car", "VEHICLE", 350.0, 300.0, 90.0, 50.0, -120.0, 0.0)
+    sym_speeds = {
+        10: TrackSpeedSnapshot(10, "car #10", 40.0, 40.0, 15.0),
+        11: TrackSpeedSnapshot(11, "car #11", 40.0, 40.0, 15.0),
+    }
+    res_sym = analyzer.assess_pair(car_l, car_r, speeds=sym_speeds, event_type="ACCIDENT")
+    assert res_sym.faulty_party == "Undetermined (Shared / Ambiguous)"
+    assert res_sym.confidence == "LOW"
+
+
+def test_sqlite_migration_and_fault_speed_rag(tmp_path: Path):
+    db_path = tmp_path / "legacy.db"
+    json_path = tmp_path / "legacy.json"
+
+    # Simulate legacy SQLite table without v1.2 speed/fault columns
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            """
+            CREATE TABLE incidents (
+                event_id TEXT PRIMARY KEY,
+                video_name TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                video_timestamp_sec REAL NOT NULL,
+                involved_objects_json TEXT NOT NULL,
+                min_ttc_sec REAL,
+                overlap_iou REAL NOT NULL,
+                speed_drop_pct REAL NOT NULL,
+                risk_score INTEGER NOT NULL,
+                lighting TEXT NOT NULL,
+                summary_text TEXT NOT NULL,
+                screenshots_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO incidents VALUES (
+                'viva_legacy_01', 'old.mp4', 'NEAR_MISS', 'HIGH', 3.5,
+                '["car #1", "person #2"]', 0.8, 0.05, 10.0, 72, 'day',
+                'Legacy near-miss record.', '{"pre":"","peak":"","post":""}', '2026-12-01T00:00:00+00:00'
+            )
+            """
+        )
+        conn.commit()
+
+    # Opening VivaIncidentStore must migrate idempotently without errors
+    store = VivaIncidentStore(db_path=db_path, json_path=json_path)
+    VivaIncidentStore(db_path=db_path, json_path=json_path)  # Repeat check
+
+    with sqlite3.connect(str(db_path)) as conn:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(incidents)").fetchall()}
+    for expected_col in (
+        "max_impact_speed_kmh",
+        "involved_speeds_json",
+        "faulty_party",
+        "affected_party",
+        "fault_confidence",
+        "fault_score",
+        "fault_reason",
+    ):
+        assert expected_col in cols
+
+    # Legacy row loads with safe defaults
+    legacy = store.get_incident("viva_legacy_01")
+    assert legacy is not None
+    assert legacy.max_impact_speed_kmh == 0.0
+    assert legacy.faulty_party == ""
+
+    # Upsert new accident with speed + fault attribution and query RAG
+    store.upsert_incident(
+        VivaIncident(
+            event_id="viva_acc_fault_99",
+            video_name="demo.mp4",
+            event_type="ACCIDENT",
+            severity="CRITICAL",
+            video_timestamp_sec=8.4,
+            involved_objects=["car #4", "person #9"],
+            min_ttc_sec=0.0,
+            overlap_iou=0.31,
+            speed_drop_pct=62.0,
+            risk_score=96,
+            lighting="day",
+            summary_text="Collision detected involving car #4 and person #9 at 8.4s.",
+            involved_speeds_kmh={"car #4": 54.0, "person #9": 4.0},
+            max_impact_speed_kmh=54.0,
+            faulty_party="car #4",
+            affected_party="person #9",
+            fault_confidence="HIGH",
+            fault_score=100,
+            fault_reason="car #4 (est. 54 km/h) collided with person #9 (est. 4 km/h).",
+        )
+    )
+
+    copilot = VivaSafetyCopilot(store)
+    resp = copilot.ask("Who caused the accident and at what speed?")
+    assert resp.abstained is False
+    assert "viva_acc_fault_99" in resp.cited_event_ids
+    assert "car #4" in resp.answer
+    assert "54.0 km/h" in resp.answer
+
+    fastest = copilot.ask("Which vehicle was fastest during the crash?")
+    assert fastest.abstained is False
+    assert "viva_acc_fault_99" in fastest.cited_event_ids

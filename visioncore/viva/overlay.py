@@ -122,10 +122,35 @@ def _draw_velocity_arrow(
     cv2.arrowedLine(canvas, start, end, color, 2, cv2.LINE_AA, tipLength=0.25)
 
 
+def _draw_corner_brackets(
+    canvas: np.ndarray,
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    color: tuple[int, int, int],
+    thickness: int = 3,
+    ratio: float = 0.22,
+) -> None:
+    """Draw animated corner target brackets around collision/faulty bounding boxes."""
+    bw = max(8, x2 - x1)
+    bh = max(8, y2 - y1)
+    ln = max(10, int(min(bw, bh) * ratio))
+    cv2.line(canvas, (x1, y1), (x1 + ln, y1), color, thickness, cv2.LINE_AA)
+    cv2.line(canvas, (x1, y1), (x1, y1 + ln), color, thickness, cv2.LINE_AA)
+    cv2.line(canvas, (x2, y1), (x2 - ln, y1), color, thickness, cv2.LINE_AA)
+    cv2.line(canvas, (x2, y1), (x2, y1 + ln), color, thickness, cv2.LINE_AA)
+    cv2.line(canvas, (x1, y2), (x1 + ln, y2), color, thickness, cv2.LINE_AA)
+    cv2.line(canvas, (x1, y2), (x1, y2 - ln), color, thickness, cv2.LINE_AA)
+    cv2.line(canvas, (x2, y2), (x2 - ln, y2), color, thickness, cv2.LINE_AA)
+    cv2.line(canvas, (x2, y2), (x2, y2 - ln), color, thickness, cv2.LINE_AA)
+
+
 def render_overlay_frame(
     frame_bgr: np.ndarray,
     assessment: FrameSafetyAssessment,
     fps_display: float = 0.0,
+    show_speeds: bool = True,
 ) -> np.ndarray:
     """
     Render full VisionCore Portable Viva HUD overlay onto a BGR frame copy.
@@ -163,8 +188,11 @@ def render_overlay_frame(
     near_miss_ids -= accident_ids
 
     track_map: dict[int, Track] = {tr.track_id: tr for tr in assessment.tracks}
+    track_speeds = getattr(assessment, "track_speeds_kmh", {}) or {}
+    active_fault = getattr(assessment, "active_fault", None)
+    faulty_tag = active_fault.faulty_party if active_fault is not None else ""
 
-    # 2. 10-frame fading trails + bounding boxes + velocity arrows
+    # 2. 10-frame fading trails + bounding boxes + velocity arrows + est. speed
     for tr in assessment.tracks:
         if tr.track_id in accident_ids:
             box_color = COLOR_ACCIDENT
@@ -188,10 +216,26 @@ def render_overlay_frame(
         x1, y1, x2, y2 = (int(round(v)) for v in tr.bbox_xyxy)
         cv2.rectangle(canvas, (x1, y1), (x2, y2), box_color, thickness, cv2.LINE_AA)
 
+        if tr.track_id in accident_ids:
+            pad = 4 + (assessment.frame_idx % 3) * 2
+            _draw_corner_brackets(
+                canvas,
+                max(0, x1 - pad),
+                max(0, y1 - pad),
+                min(w - 1, x2 + pad),
+                min(h - 1, y2 + pad),
+                COLOR_ACCIDENT,
+                thickness=3,
+            )
+
         if tr.track_id in near_miss_ids or tr.track_id in accident_ids:
             _draw_velocity_arrow(canvas, tr, box_color, horizon_sec=1.2)
 
-        tag = f"{tr.tag} ({tr.confidence:.2f})"
+        spd = track_speeds.get(tr.track_id)
+        if show_speeds and spd is not None and (tr.category == "VEHICLE" or spd >= 3.0):
+            tag = f"{tr.tag} | {spd:.0f} km/h"
+        else:
+            tag = f"{tr.tag} ({tr.confidence:.2f})"
         _draw_label_pill(
             canvas,
             tag,
@@ -202,6 +246,22 @@ def render_overlay_frame(
             font_scale=0.45 * ui_scale,
             thickness=1,
         )
+
+        if (
+            faulty_tag
+            and tr.tag == faulty_tag
+            and (tr.track_id in accident_ids or tr.track_id in near_miss_ids)
+        ):
+            _draw_label_pill(
+                canvas,
+                f"FAULTY: {tr.tag}",
+                x1,
+                min(h - 4, y2 + 22),
+                bg_color=COLOR_ACCIDENT,
+                text_color=(255, 255, 255),
+                font_scale=0.46 * ui_scale,
+                thickness=2,
+            )
 
     # 3. Pair interaction connectors & badges (Near-Miss / Accident)
     for nm in assessment.near_misses:
@@ -246,17 +306,24 @@ def render_overlay_frame(
                 thickness=2,
             )
 
-    # 4. Pulsing Red Frame Border (ACCIDENT) or Amber Warning Border (NEAR_MISS) + Alert Ribbon
+    # 4. Pulsing Red Frame Border + Strobe Strip (ACCIDENT) or Amber Warning Border (NEAR_MISS)
     if assessment.status == "ACCIDENT":
         pulse = 0.5 + 0.5 * math.sin(assessment.frame_idx * 0.65)
         border_px = int(round(6 + 8 * pulse))
         cv2.rectangle(canvas, (0, 0), (w - 1, h - 1), COLOR_ACCIDENT, border_px)
+        # Animated crimson corner frame brackets + top strobe strip
+        _draw_corner_brackets(canvas, 8, 52, w - 9, h - 9, COLOR_ACCIDENT, thickness=4, ratio=0.08)
+        if assessment.frame_idx % 2 == 0:
+            strobe = canvas.copy()
+            cv2.rectangle(strobe, (0, 44), (w, 66), COLOR_ACCIDENT, -1)
+            cv2.addWeighted(strobe, 0.55, canvas, 0.45, 0.0, canvas)
         objs = (
             ", ".join(assessment.accidents[0].involved_objects)
             if assessment.accidents
             else "collision"
         )
-        banner_txt = f"!! ACCIDENT DETECTED: {objs.upper()} !!"
+        fault_info = f" | FAULTY: {faulty_tag.upper()}" if faulty_tag else ""
+        banner_txt = f"[!] ACCIDENT ALERT: {objs.upper()}{fault_info}"
         _draw_label_pill(
             canvas,
             banner_txt,
@@ -264,7 +331,7 @@ def render_overlay_frame(
             max(78, h - 52),
             bg_color=COLOR_ACCIDENT,
             text_color=(255, 255, 255),
-            font_scale=0.58 * ui_scale,
+            font_scale=0.56 * ui_scale,
             thickness=2,
         )
     elif assessment.status == "NEAR_MISS":
@@ -328,8 +395,10 @@ def render_overlay_frame(
     mins = int(assessment.timestamp_sec // 60)
     secs = assessment.timestamp_sec % 60.0
     time_str = f"{mins:02d}:{secs:04.1f}"
+    max_spd = float(getattr(assessment, "max_scene_speed_kmh", 0.0) or 0.0)
     telemetry = (
         f"Time: {time_str}  |  FPS: {fps_display:.1f}  |  "
+        f"Max: {max_spd:.0f} km/h  |  "
         f"VRUs: {assessment.vru_count}  |  Vehicles: {assessment.vehicle_count}  |  "
         f"Risk: {assessment.risk_score}/100"
     )

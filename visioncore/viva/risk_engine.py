@@ -23,6 +23,12 @@ import cv2
 import numpy as np
 
 from visioncore.viva.onnx_detector import Detection, FrameDetections
+from visioncore.viva.telemetry_analytics import (
+    FaultAnalyzer,
+    FaultAssessment,
+    SpeedEstimator,
+    TrackSpeedSnapshot,
+)
 
 SensitivityName = Literal["Strict", "Balanced", "High Sensitivity"]
 AlertStatus = Literal["SAFE", "NEAR_MISS", "ACCIDENT"]
@@ -412,6 +418,16 @@ class PendingIncident:
     risk_score: int
     lighting: LightingLevel
     summary_text: str
+    involved_speeds_kmh: dict[str, float] = field(default_factory=dict)
+    max_impact_speed_kmh: float = 0.0
+    faulty_party: str = ""
+    affected_party: str = ""
+    fault_confidence: str = ""
+    fault_score: int = 0
+    fault_reason: str = ""
+    fault_disclaimer: str = (
+        "Preliminary computer-vision heuristic estimate based on monocular trajectory & speed."
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -431,6 +447,10 @@ class FrameSafetyAssessment:
     near_misses: tuple[PairAlert, ...]
     accidents: tuple[PairAlert, ...]
     triggered_incidents: tuple[PendingIncident, ...]
+    track_speeds_kmh: dict[int, float] = field(default_factory=dict)
+    max_scene_speed_kmh: float = 0.0
+    px_per_meter: float = 12.0
+    active_fault: FaultAssessment | None = None
 
 
 @dataclass
@@ -451,12 +471,15 @@ class RiskEngine:
         fps: float = 30.0,
         near_miss_cooldown_sec: float = 7.0,
         accident_cooldown_sec: float = 8.0,
+        manual_px_per_meter: float | None = None,
     ) -> None:
         self.preset: RiskPreset = resolve_preset(preset_name)
         self.fps = max(float(fps), 1.0)
         self.near_miss_cooldown_sec = near_miss_cooldown_sec
         self.accident_cooldown_sec = accident_cooldown_sec
         self.tracker = LightweightTracker()
+        self.speed_estimator = SpeedEstimator(manual_px_per_meter=manual_px_per_meter)
+        self.fault_analyzer = FaultAnalyzer()
         self._pair_overlap_state: dict[str, _OverlapTrackerState] = {}
         self._last_alert_time: dict[tuple[str, EventType], float] = {}
         self._near_miss_streak: dict[str, int] = {}
@@ -464,13 +487,36 @@ class RiskEngine:
     def set_preset(self, preset_name: str) -> None:
         self.preset = resolve_preset(preset_name)
 
+    def set_manual_calibration(self, px_per_meter: float | None) -> None:
+        self.speed_estimator.set_manual_calibration(px_per_meter)
+
     def reset(self, fps: float | None = None) -> None:
         if fps is not None:
             self.fps = max(float(fps), 1.0)
         self.tracker.reset()
+        self.speed_estimator.reset()
         self._pair_overlap_state.clear()
         self._last_alert_time.clear()
         self._near_miss_streak.clear()
+
+    def _assess_alert_fault(
+        self,
+        alert: PairAlert,
+        track_map: dict[int, Track],
+        speed_snaps: dict[int, TrackSpeedSnapshot],
+    ) -> FaultAssessment | None:
+        if len(alert.track_ids) == 2:
+            t1 = track_map.get(alert.track_ids[0])
+            t2 = track_map.get(alert.track_ids[1])
+            if t1 is not None and t2 is not None:
+                return self.fault_analyzer.assess_pair(
+                    t1, t2, speeds=speed_snaps, event_type=alert.event_type
+                )
+        elif len(alert.track_ids) == 1:
+            t1 = track_map.get(alert.track_ids[0])
+            if t1 is not None:
+                return self.fault_analyzer.assess_single_zone_hazard(t1, speeds=speed_snaps)
+        return None
 
     @staticmethod
     def _danger_zone_points(frame_shape: tuple[int, ...]) -> list[tuple[int, int]]:
@@ -820,6 +866,13 @@ class RiskEngine:
             timestamp_sec=frame_detections.timestamp_sec,
             default_dt=1.0 / self.fps,
         )
+        speed_snaps = self.speed_estimator.update(
+            tracks, timestamp_sec=frame_detections.timestamp_sec
+        )
+        track_speeds_kmh = {tid: snap.current_speed_kmh for tid, snap in speed_snaps.items()}
+        track_map = {tr.track_id: tr for tr in tracks}
+        stable_speeds = [spd for tid, spd in track_speeds_kmh.items() if track_map[tid].hits >= 3]
+        max_scene_speed_kmh = round(max(stable_speeds, default=0.0), 1)
 
         # Clean up overlap timers for disappeared tracks
         active_id_set = {tr.track_id for tr in tracks}
@@ -900,6 +953,13 @@ class RiskEngine:
             )
             risk_score = min(30, zone_occupancy * 8)
 
+        primary_alert = accidents[0] if accidents else (near_misses[0] if near_misses else None)
+        active_fault = (
+            self._assess_alert_fault(primary_alert, track_map, speed_snaps)
+            if primary_alert is not None
+            else None
+        )
+
         # Build deduplicated PendingIncident triggers
         triggered: list[PendingIncident] = []
         for alert in [*accidents, *near_misses]:
@@ -913,10 +973,17 @@ class RiskEngine:
             ttc_part = (
                 f" | Min TTC {alert.min_ttc_sec:.2f}s" if alert.min_ttc_sec is not None else ""
             )
+            fault = self._assess_alert_fault(alert, track_map, speed_snaps)
+            fault_part = (
+                f" Likely faulty party: {fault.faulty_party} ({fault.confidence} confidence, "
+                f"max est. speed {fault.max_impact_speed_kmh:.0f} km/h)."
+                if fault is not None
+                else ""
+            )
             summary = (
                 f"{'Collision detected' if alert.event_type == 'ACCIDENT' else 'Near-miss risk'} "
                 f"involving {objs_str} at {frame_detections.timestamp_sec:.1f}s "
-                f"({lighting} lighting). {alert.reason}{ttc_part}."
+                f"({lighting} lighting). {alert.reason}{ttc_part}.{fault_part}"
             )
             triggered.append(
                 PendingIncident(
@@ -933,6 +1000,18 @@ class RiskEngine:
                     risk_score=alert.risk_score,
                     lighting=lighting,
                     summary_text=summary,
+                    involved_speeds_kmh=(fault.involved_speeds_kmh if fault is not None else {}),
+                    max_impact_speed_kmh=(fault.max_impact_speed_kmh if fault is not None else 0.0),
+                    faulty_party=(fault.faulty_party if fault is not None else ""),
+                    affected_party=(fault.affected_party if fault is not None else ""),
+                    fault_confidence=(fault.confidence if fault is not None else ""),
+                    fault_score=(fault.fault_score if fault is not None else 0),
+                    fault_reason=(fault.reason if fault is not None else ""),
+                    fault_disclaimer=(
+                        fault.disclaimer
+                        if fault is not None
+                        else "Preliminary computer-vision heuristic estimate based on monocular trajectory & speed."
+                    ),
                 )
             )
 
@@ -953,6 +1032,10 @@ class RiskEngine:
             near_misses=tuple(near_misses),
             accidents=tuple(accidents),
             triggered_incidents=tuple(triggered),
+            track_speeds_kmh=track_speeds_kmh,
+            max_scene_speed_kmh=max_scene_speed_kmh,
+            px_per_meter=round(self.speed_estimator.effective_px_per_meter, 2),
+            active_fault=active_fault,
         )
 
 

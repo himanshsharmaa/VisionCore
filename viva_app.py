@@ -1,15 +1,14 @@
 """
-VisionCore Portable Viva Edition — Streamlit Dashboard.
+VisionCore Portable Viva Edition — Traffic Telemetry Command Center.
 
 Zero-Docker, CPU-only, offline-ready traffic safety & accident detection demo:
-- Tab 1: Live Accident Monitor (ONNX CPU streaming + 3-frame evidence + HTML/JSON export)
+- Tab 1: Live Accident Monitor (ONNX CPU + Est. Speed + Fault Attribution + Audio/Visual Alerts)
 - Tab 2: Safety Copilot (Offline BM25 Hybrid RAG + strict grounding/abstention + citations)
 - Tab 3: Eval Scorecard (Real saved benchmarks + 1-click deterministic live self-test)
 """
 
 from __future__ import annotations
 
-import html as html_lib
 import json
 import shutil
 import time
@@ -18,7 +17,6 @@ from typing import Any
 
 import cv2
 import streamlit as st
-import streamlit.components.v1 as components
 from visioncore.viva.onnx_detector import ONNXYOLODetector
 from visioncore.viva.overlay import render_overlay_frame
 from visioncore.viva.risk_engine import EvidenceRingBuffer, RiskEngine, resolve_preset
@@ -29,146 +27,28 @@ from visioncore.viva.store_and_rag import (
     generate_html_report,
     run_viva_self_test,
 )
+from visioncore.viva.theme import (
+    inject_telemetry_theme,
+    render_alert_banner,
+    render_bento_kpis,
+    render_feed_card_html,
+    render_header,
+    render_incident_card,
+    render_status_html,
+    trigger_audio_alert,
+)
 
 # ==============================================================================
-# PAGE CONFIG & DARK-MODE STYLING
+# PAGE CONFIG & TELEMETRY DESIGN SYSTEM
 # ==============================================================================
 
 st.set_page_config(
-    page_title="VisionCore Portable Viva",
+    page_title="VisionCore Telemetry Console",
     page_icon="🚦",
     layout="wide",
     initial_sidebar_state="expanded",
 )
-
-CUSTOM_CSS = """
-<style>
-  :root {
-    --vc-bg: #0b111e;
-    --vc-panel: #121b2d;
-    --vc-border: #24324c;
-    --vc-text: #eef3fb;
-    --vc-muted: #93a4bf;
-  }
-  .stApp {
-    background-color: var(--vc-bg);
-    color: var(--vc-text);
-  }
-  section[data-testid="stSidebar"] {
-    background-color: #0e1626;
-    border-right: 1px solid var(--vc-border);
-  }
-  .vc-hero {
-    background: linear-gradient(135deg, #132038 0%, #0f172a 100%);
-    border: 1px solid var(--vc-border);
-    border-radius: 14px;
-    padding: 18px 22px;
-    margin-bottom: 16px;
-  }
-  .vc-hero h1 {
-    margin: 0;
-    font-size: 1.6rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-  }
-  .vc-hero p {
-    margin: 4px 0 0 0;
-    color: var(--vc-muted);
-    font-size: 0.92rem;
-  }
-  .vc-status-card {
-    border-radius: 12px;
-    padding: 14px 16px;
-    border: 1px solid var(--vc-border);
-    margin-bottom: 10px;
-  }
-  .vc-status-safe {
-    background: rgba(34, 197, 94, 0.12);
-    border-color: rgba(34, 197, 94, 0.45);
-  }
-  .vc-status-nearmiss {
-    background: rgba(245, 158, 11, 0.14);
-    border-color: rgba(245, 158, 11, 0.55);
-  }
-  .vc-status-accident {
-    background: rgba(239, 68, 68, 0.18);
-    border-color: rgba(239, 68, 68, 0.75);
-  }
-  .vc-pill {
-    display: inline-block;
-    padding: 3px 10px;
-    border-radius: 999px;
-    font-size: 0.76rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    margin-right: 6px;
-  }
-  .vc-pill-green { background: rgba(34,197,94,0.18); color: #86efac; border: 1px solid #22c55e; }
-  .vc-pill-amber { background: rgba(245,158,11,0.18); color: #fcd34d; border: 1px solid #f59e0b; }
-  .vc-pill-red   { background: rgba(239,68,68,0.22); color: #fca5a5; border: 1px solid #ef4444; }
-  .vc-pill-cyan  { background: rgba(56,189,248,0.16); color: #7dd3fc; border: 1px solid #38bdf8; }
-  .vc-metric-box {
-    background: var(--vc-panel);
-    border: 1px solid var(--vc-border);
-    border-radius: 10px;
-    padding: 10px 12px;
-    margin-bottom: 8px;
-  }
-  .vc-metric-box small {
-    color: var(--vc-muted);
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    display: block;
-  }
-  .vc-metric-box strong {
-    font-size: 1.25rem;
-    color: var(--vc-text);
-  }
-  @keyframes vcPulseRed {
-    from { box-shadow: 0 0 8px rgba(239, 68, 68, 0.45); border-color: rgba(239, 68, 68, 0.9); }
-    to   { box-shadow: 0 0 22px rgba(239, 68, 68, 0.95); border-color: #ff6b6b; }
-  }
-  .vc-alert-banner {
-    border-radius: 12px;
-    padding: 12px 18px;
-    margin-bottom: 12px;
-    font-weight: 600;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    border: 1px solid var(--vc-border);
-  }
-  .vc-alert-safe {
-    background: rgba(34, 197, 94, 0.10);
-    border-color: rgba(34, 197, 94, 0.40);
-    color: #bbf7d0;
-  }
-  .vc-alert-nearmiss {
-    background: rgba(245, 158, 11, 0.18);
-    border: 2px solid #f59e0b;
-    color: #fef08a;
-  }
-  .vc-alert-accident {
-    background: rgba(239, 68, 68, 0.25);
-    border: 2px solid #ef4444;
-    color: #fee2e2;
-    animation: vcPulseRed 0.65s infinite alternate;
-  }
-  .vc-feed-card {
-    border-radius: 9px;
-    padding: 8px 10px;
-    margin-bottom: 7px;
-    font-size: 0.82rem;
-    line-height: 1.35;
-    border-left: 4px solid transparent;
-    background: #0e1627;
-  }
-  .vc-feed-acc { border-left-color: #ef4444; background: rgba(239, 68, 68, 0.12); }
-  .vc-feed-nm  { border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.11); }
-</style>
-"""
-st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+inject_telemetry_theme()
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "models" / "yolov8n.onnx"
@@ -201,145 +81,8 @@ def _save_uploaded_video(uploaded_file: Any) -> Path:
     return dest
 
 
-def _status_html(status: str, risk_score: int, lighting: str) -> str:
-    if status == "ACCIDENT":
-        cls = "vc-status-accident"
-        pill = '<span class="vc-pill vc-pill-red">ACCIDENT DETECTED</span>'
-    elif status == "NEAR_MISS":
-        cls = "vc-status-nearmiss"
-        pill = '<span class="vc-pill vc-pill-amber">NEAR-MISS RISK</span>'
-    else:
-        cls = "vc-status-safe"
-        pill = '<span class="vc-pill vc-pill-green">SAFE</span>'
-    return (
-        f'<div class="vc-status-card {cls}">'
-        f"{pill}"
-        f'<div style="margin-top:8px; font-size:0.9rem;">'
-        f"Risk Score: <strong>{risk_score}/100</strong> &bull; Lighting: <strong>{lighting.upper()}</strong>"
-        f"</div></div>"
-    )
-
-
-def _metric_html(label: str, value: str) -> str:
-    return f'<div class="vc-metric-box"><small>{label}</small><strong>{value}</strong></div>'
-
-
-def _alert_banner_html(
-    status: str,
-    headline: str,
-    detail: str,
-) -> str:
-    if status == "ACCIDENT":
-        cls = "vc-alert-accident"
-        badge = "🚨 ACCIDENT DETECTED"
-    elif status == "NEAR_MISS":
-        cls = "vc-alert-nearmiss"
-        badge = "⚠️ COLLISION IMMINENT / NEAR-MISS"
-    else:
-        cls = "vc-alert-safe"
-        badge = "🟢 ROADWAY CLEAR"
-    return (
-        f'<div class="vc-alert-banner {cls}">'
-        f"<span><strong>{badge}</strong> &mdash; {html_lib.escape(headline)}</span>"
-        f'<span style="font-size:0.85rem; opacity:0.9;">{html_lib.escape(detail)}</span>'
-        f"</div>"
-    )
-
-
-def _feed_card_html(event_type: str, event_id: str, t_sec: float, summary: str) -> str:
-    is_acc = event_type == "ACCIDENT"
-    cls = "vc-feed-acc" if is_acc else "vc-feed-nm"
-    icon = "🚨 ACCIDENT" if is_acc else "⚠️ NEAR-MISS"
-    return (
-        f'<div class="vc-feed-card {cls}">'
-        f"<strong>{icon}</strong> &bull; <code>{html_lib.escape(event_id)}</code> "
-        f"@ <strong>{t_sec:.1f}s</strong><br/>"
-        f'<span style="color:#cbd5e1;">{html_lib.escape(summary)}</span>'
-        f"</div>"
-    )
-
-
-def _emit_audio_chime(slot: Any, event_type: str, nonce: str) -> None:
-    """Trigger a lightweight offline Web Audio API alert chime in the user's browser."""
-    if event_type == "ACCIDENT":
-        script = (
-            "playBeep(880, 0.00, 0.16, 'sawtooth', 0.12);"
-            "playBeep(660, 0.18, 0.16, 'sawtooth', 0.12);"
-            "playBeep(880, 0.36, 0.22, 'sawtooth', 0.14);"
-        )
-    else:
-        script = (
-            "playBeep(587, 0.00, 0.12, 'triangle', 0.10);"
-            "playBeep(784, 0.14, 0.14, 'triangle', 0.10);"
-        )
-    html_snippet = f"""
-    <div data-alert-nonce="{html_lib.escape(nonce)}"></div>
-    <script>
-      (function() {{
-        try {{
-          var Ctx = window.AudioContext || window.webkitAudioContext;
-          if (!Ctx) return;
-          var ctx = new Ctx();
-          function playBeep(freq, offset, dur, type, vol) {{
-            var osc = ctx.createOscillator();
-            var gain = ctx.createGain();
-            osc.type = type;
-            osc.frequency.setValueAtTime(freq, ctx.currentTime + offset);
-            gain.gain.setValueAtTime(vol, ctx.currentTime + offset);
-            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + dur);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(ctx.currentTime + offset);
-            osc.stop(ctx.currentTime + offset + dur);
-          }}
-          {script}
-        }} catch (e) {{}}
-      }})();
-    </script>
-    """
-    with slot:
-        components.html(html_snippet, height=0, width=0)
-
-
-def _render_incident_card(inc: VivaIncident, expanded: bool = False) -> None:
-    is_acc = inc.event_type == "ACCIDENT"
-    icon = "🔴" if is_acc else "🟠"
-    label = (
-        f"{icon} {inc.event_type.replace('_', '-')} ({inc.severity}) | "
-        f"{inc.event_id} | {inc.video_name} @ {inc.video_timestamp_sec:.1f}s | "
-        f"{', '.join(inc.involved_objects)}"
-    )
-    with st.expander(label, expanded=expanded):
-        pill_cls = "vc-pill-red" if is_acc else "vc-pill-amber"
-        st.markdown(
-            f'<span class="vc-pill {pill_cls}">{inc.event_type}</span>'
-            f'<span class="vc-pill vc-pill-cyan">{inc.severity}</span>'
-            f'<span class="vc-pill vc-pill-cyan">Lighting: {inc.lighting.upper()}</span>',
-            unsafe_allow_html=True,
-        )
-        st.write(inc.summary_text)
-
-        m1, m2, m3, m4, m5 = st.columns(5)
-        ttc_disp = f"{inc.min_ttc_sec:.2f}s" if inc.min_ttc_sec is not None else "N/A"
-        m1.metric("Risk Score", f"{inc.risk_score}/100")
-        m2.metric("Min TTC", ttc_disp)
-        m3.metric("Overlap IoU", f"{inc.overlap_iou:.2f}")
-        m4.metric("Speed Drop", f"{inc.speed_drop_pct:.1f}%")
-        m5.metric("Video Time", f"{inc.video_timestamp_sec:.2f}s")
-
-        # 3-frame evidence strip
-        c_pre, c_peak, c_post = st.columns(3)
-        for col, slot_key, caption in (
-            (c_pre, "pre", "01 Pre-Impact (~-0.5s)"),
-            (c_peak, "peak", "02 Peak Trigger Frame"),
-            (c_post, "post", "03 Post-Impact (+0.5s)"),
-        ):
-            shot_path = inc.screenshots.get(slot_key, "")
-            with col:
-                if shot_path and Path(shot_path).is_file():
-                    st.image(shot_path, caption=caption, use_container_width=True)
-                else:
-                    st.info(f"{caption} pending / unavailable")
+def _ordinal(n: int) -> str:
+    return {1: "1st", 2: "2nd", 3: "3rd"}.get(n, f"{n}th")
 
 
 # ==============================================================================
@@ -347,19 +90,18 @@ def _render_incident_card(inc: VivaIncident, expanded: bool = False) -> None:
 # ==============================================================================
 
 
-def _ordinal(n: int) -> str:
-    return {1: "1st", 2: "2nd", 3: "3rd"}.get(n, f"{n}th")
-
-
 def render_live_monitor(
     store: VivaIncidentStore,
     sidebar_acc_slot: Any = None,
     sidebar_nm_slot: Any = None,
+    audio_enabled: bool = True,
+    manual_px_per_meter: float | None = None,
+    audio_slot: Any = None,
 ) -> None:
-    st.subheader("🎥 Live Accident & Near-Miss Monitor")
+    st.subheader("🎥 Live Accident & Telemetry Monitor")
     st.caption(
-        "Pure CPU ONNX YOLOv8n inference with persistent tracking, two-tier safety physics, "
-        "and 30-frame ring-buffer screenshot capture."
+        "CPU-only ONNX YOLOv8n detection, smoothed km/h speed estimation, deterministic "
+        "faulty-party attribution, and 30-frame ring-buffer evidence capture."
     )
 
     if not MODEL_PATH.is_file():
@@ -384,17 +126,16 @@ def render_live_monitor(
 
     with src_col2:
         if source_mode == "Pre-bundled Demo Clip" and demo_files:
-            chosen = st.selectbox(
+            selected_video_path = st.selectbox(
                 "Select clip from demo_videos/",
                 demo_files,
                 format_func=lambda p: p.name,
             )
-            selected_video_path = chosen
         else:
             uploaded = st.file_uploader(
                 "Upload traffic / dashcam / CCTV clip",
                 type=["mp4", "avi", "mov", "mkv"],
-                help="Processed completely locally on CPU — no external server required.",
+                help="Processed locally on CPU — zero cloud upload required.",
             )
             if uploaded is not None:
                 selected_video_path = _save_uploaded_video(uploaded)
@@ -405,7 +146,7 @@ def render_live_monitor(
             "Sensitivity Preset",
             options=["Strict", "Balanced", "High Sensitivity"],
             value="Balanced",
-            help="Tunes detector confidence, TTC horizon, IoU overlap, and deceleration thresholds live.",
+            help="Scales detector confidence, TTC horizon, IoU overlap, and deceleration thresholds live.",
         )
     with ctrl2:
         frame_skip = st.select_slider(
@@ -434,28 +175,18 @@ def render_live_monitor(
     if stop_clicked:
         st.session_state["viva_last_run_summary"] = "Stream stopped by user."
 
-    enable_alerts = st.checkbox(
-        "🔔 Live Popups & Audio Alert Chime (on Accident or Near-Miss)",
-        value=True,
-        help="Triggers prominent alert banners, toast notifications, and browser audio chimes when collisions or near-misses occur.",
-    )
-
     alert_banner_slot = st.empty()
-    audio_alert_slot = st.empty()
+    if audio_slot is None:
+        audio_slot = st.empty()
 
-    # Streaming Layout
+    # Streaming Layout (2.2:1 Video to Telemetry Split)
     canvas_col, metrics_col = st.columns([2.2, 1.0])
     with canvas_col:
         video_slot = st.empty()
         progress_slot = st.empty()
     with metrics_col:
         status_slot = st.empty()
-        m_row1_a, m_row1_b = st.columns(2)
-        fps_slot = m_row1_a.empty()
-        nm_slot = m_row1_b.empty()
-        m_row2_a, m_row2_b = st.columns(2)
-        acc_slot = m_row2_a.empty()
-        vru_slot = m_row2_b.empty()
+        bento_slot = st.empty()
         live_feed_slot = st.empty()
 
     if not start_clicked:
@@ -480,33 +211,38 @@ def render_live_monitor(
         if summary_msg:
             progress_slot.success(summary_msg)
 
-        status_slot.markdown(_status_html("SAFE", 0, "day"), unsafe_allow_html=True)
-        fps_slot.markdown(_metric_html("Stream FPS", "—"), unsafe_allow_html=True)
-        nm_slot.markdown(_metric_html("Clip Near-Misses", "0"), unsafe_allow_html=True)
-        acc_slot.markdown(_metric_html("Clip Accidents", "0"), unsafe_allow_html=True)
-        vru_slot.markdown(_metric_html("Active VRUs / Veh", "0 / 0"), unsafe_allow_html=True)
+        status_slot.markdown(render_status_html("SAFE", 0, "day"), unsafe_allow_html=True)
+        calib_disp = f"{manual_px_per_meter:.0f} px/m" if manual_px_per_meter else "Auto"
+        bento_slot.markdown(
+            render_bento_kpis(
+                [
+                    ("Stream FPS", "—"),
+                    ("Max Scene Speed", "0.0 km/h"),
+                    ("Clip Near-Misses", "0"),
+                    ("Clip Accidents", "0"),
+                    ("Active VRUs / Veh", "0 / 0"),
+                    ("Calibration", calib_disp),
+                ]
+            ),
+            unsafe_allow_html=True,
+        )
         saved_alerts = st.session_state.get("viva_last_alerts", [])
         if saved_alerts:
-            last_status, last_head, last_detail = st.session_state.get(
+            last_banner = st.session_state.get(
                 "viva_last_banner",
-                ("SAFE", "Monitoring idle", "Ready for next clip"),
+                ("SAFE", "Monitoring idle", "Ready for next clip", None, None),
             )
-            alert_banner_slot.markdown(
-                _alert_banner_html(last_status, last_head, last_detail),
-                unsafe_allow_html=True,
-            )
+            render_alert_banner(alert_banner_slot, *last_banner)
             live_feed_slot.markdown(
                 "**Recent Alerts:**\n" + "".join(saved_alerts[:4]),
                 unsafe_allow_html=True,
             )
         else:
-            alert_banner_slot.markdown(
-                _alert_banner_html(
-                    "SAFE",
-                    "Ready to monitor traffic stream",
-                    "Alerts trigger automatically on collision or TTC < 1.5s",
-                ),
-                unsafe_allow_html=True,
+            render_alert_banner(
+                alert_banner_slot,
+                "SAFE",
+                "Ready to monitor traffic stream",
+                "Alerts arm automatically on TTC < 1.5s or impact",
             )
     else:
         assert selected_video_path is not None
@@ -523,7 +259,11 @@ def render_live_monitor(
             source_fps = 30.0
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
 
-        risk_engine = RiskEngine(preset_name=sensitivity, fps=source_fps)
+        risk_engine = RiskEngine(
+            preset_name=sensitivity,
+            fps=source_fps,
+            manual_px_per_meter=manual_px_per_meter,
+        )
         evidence_buf = EvidenceRingBuffer(evidence_root=EVIDENCE_DIR, maxlen=30)
 
         clip_nm_count = 0
@@ -584,8 +324,17 @@ def render_live_monitor(
                         lighting=trig.lighting,
                         summary_text=trig.summary_text,
                         screenshots=shots,
+                        involved_speeds_kmh=trig.involved_speeds_kmh,
+                        max_impact_speed_kmh=trig.max_impact_speed_kmh,
+                        faulty_party=trig.faulty_party,
+                        affected_party=trig.affected_party,
+                        fault_confidence=trig.fault_confidence,
+                        fault_score=trig.fault_score,
+                        fault_reason=trig.fault_reason,
+                        fault_disclaimer=trig.fault_disclaimer,
                     )
                     store.upsert_incident(incident)
+
                     if sidebar_acc_slot is not None and sidebar_nm_slot is not None:
                         all_inc = store.list_incidents()
                         sidebar_acc_slot.metric(
@@ -596,58 +345,93 @@ def render_live_monitor(
                             "Near-Misses",
                             sum(1 for i in all_inc if i.event_type == "NEAR_MISS"),
                         )
+
+                    recent_alerts.insert(
+                        0,
+                        render_feed_card_html(
+                            trig.event_type, trig.event_id, video_t, trig.summary_text
+                        ),
+                    )
                     if trig.event_type == "ACCIDENT":
                         clip_acc_count += 1
-                        recent_alerts.insert(
-                            0,
-                            _feed_card_html(
-                                trig.event_type, trig.event_id, video_t, trig.summary_text
-                            ),
+                        fault_note = f" | Fault: {trig.faulty_party}" if trig.faulty_party else ""
+                        st.toast(
+                            f"ACCIDENT DETECTED ({video_t:.1f}s): "
+                            f"{', '.join(trig.involved_objects)}{fault_note}",
+                            icon="🚨",
                         )
-                        if enable_alerts:
-                            st.toast(
-                                f"ACCIDENT DETECTED ({video_t:.1f}s): {', '.join(trig.involved_objects)}",
-                                icon="🚨",
-                            )
-                            _emit_audio_chime(audio_alert_slot, "ACCIDENT", trig.event_id)
+                        st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
+                            audio_slot,
+                            "ACCIDENT",
+                            trig.event_id,
+                            enabled=audio_enabled,
+                            last_played_ts=st.session_state.get("viva_last_audio_ts"),
+                            cooldown_sec=3.0,
+                        )
                     else:
                         clip_nm_count += 1
-                        recent_alerts.insert(
-                            0,
-                            _feed_card_html(
-                                trig.event_type, trig.event_id, video_t, trig.summary_text
-                            ),
+                        ttc_msg = (
+                            f" | TTC {trig.min_ttc_sec:.2f}s"
+                            if trig.min_ttc_sec is not None
+                            else ""
                         )
-                        if enable_alerts:
-                            ttc_msg = (
-                                f" | TTC {trig.min_ttc_sec:.2f}s"
-                                if trig.min_ttc_sec is not None
-                                else ""
-                            )
-                            st.toast(
-                                f"NEAR-MISS RISK ({video_t:.1f}s): {', '.join(trig.involved_objects)}{ttc_msg}",
-                                icon="⚠️",
-                            )
-                            _emit_audio_chime(audio_alert_slot, "NEAR_MISS", trig.event_id)
+                        st.toast(
+                            f"NEAR-MISS RISK ({video_t:.1f}s): "
+                            f"{', '.join(trig.involved_objects)}{ttc_msg}",
+                            icon="⚠️",
+                        )
+                        st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
+                            audio_slot,
+                            "NEAR_MISS",
+                            trig.event_id,
+                            enabled=audio_enabled,
+                            last_played_ts=st.session_state.get("viva_last_audio_ts"),
+                            cooldown_sec=3.0,
+                        )
 
+                # Live Alert Banner Update
+                fault_p: str | None = None
+                victim_p: str | None = None
                 if assessment.status == "ACCIDENT" and assessment.accidents:
                     a0 = assessment.accidents[0]
-                    b_head = f"{', '.join(a0.involved_objects)} collided!"
-                    b_det = f"IoU {a0.overlap_iou:.2f} | Speed drop {a0.speed_drop_pct:.0f}% | Risk {assessment.risk_score}/100"
+                    if assessment.active_fault is not None:
+                        fault_p = assessment.active_fault.faulty_party
+                        victim_p = assessment.active_fault.affected_party
+                    b_head = f"{', '.join(a0.involved_objects)}"
+                    b_det = (
+                        f"Max {assessment.max_scene_speed_kmh:.0f} km/h | "
+                        f"IoU {a0.overlap_iou:.2f} | Drop {a0.speed_drop_pct:.0f}%"
+                    )
                 elif assessment.status == "NEAR_MISS" and assessment.near_misses:
                     nm0 = assessment.near_misses[0]
                     ttc_s = f"{nm0.min_ttc_sec:.2f}s" if nm0.min_ttc_sec is not None else "N/A"
-                    b_head = f"{', '.join(nm0.involved_objects)} closing fast!"
-                    b_det = f"Est. TTC {ttc_s} | Risk {assessment.risk_score}/100"
+                    b_head = f"{', '.join(nm0.involved_objects)} — TTC {ttc_s}"
+                    b_det = (
+                        f"Max {assessment.max_scene_speed_kmh:.0f} km/h | "
+                        f"Risk {assessment.risk_score}/100"
+                    )
                 else:
-                    b_head = f"Monitoring {selected_video_path.name} ({video_t:.1f}s)"
-                    b_det = f"VRUs: {assessment.vru_count} | Vehicles: {assessment.vehicle_count} | Risk {assessment.risk_score}/100"
+                    b_head = f"{selected_video_path.name} ({video_t:.1f}s)"
+                    b_det = (
+                        f"Max {assessment.max_scene_speed_kmh:.0f} km/h | "
+                        f"VRUs {assessment.vru_count} | Veh {assessment.vehicle_count}"
+                    )
 
-                alert_banner_slot.markdown(
-                    _alert_banner_html(assessment.status, b_head, b_det),
-                    unsafe_allow_html=True,
+                render_alert_banner(
+                    alert_banner_slot,
+                    assessment.status,
+                    b_head,
+                    b_det,
+                    faulty_party=fault_p,
+                    affected_party=victim_p,
                 )
-                st.session_state["viva_last_banner"] = (assessment.status, b_head, b_det)
+                st.session_state["viva_last_banner"] = (
+                    assessment.status,
+                    b_head,
+                    b_det,
+                    fault_p,
+                    victim_p,
+                )
                 st.session_state["viva_last_alerts"] = list(recent_alerts[:6])
 
                 rgb_frame = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
@@ -658,25 +442,36 @@ def render_live_monitor(
                     pct = min(1.0, (frame_idx + 1) / float(total_frames))
                     progress_slot.progress(
                         pct,
-                        text=f"Processing {selected_video_path.name}: {frame_idx + 1}/{total_frames} frames ({video_t:.1f}s)",
+                        text=(
+                            f"Processing {selected_video_path.name}: "
+                            f"{frame_idx + 1}/{total_frames} frames ({video_t:.1f}s)"
+                        ),
                     )
 
                 status_slot.markdown(
-                    _status_html(assessment.status, assessment.risk_score, assessment.lighting),
+                    render_status_html(
+                        assessment.status, assessment.risk_score, assessment.lighting
+                    ),
                     unsafe_allow_html=True,
                 )
-                fps_slot.markdown(
-                    _metric_html("Stream FPS", f"{stream_fps:.1f}"), unsafe_allow_html=True
+                calib_str = (
+                    f"{assessment.px_per_meter:.1f} px/m"
+                    if manual_px_per_meter is None
+                    else f"{manual_px_per_meter:.0f} px/m (Man)"
                 )
-                nm_slot.markdown(
-                    _metric_html("Clip Near-Misses", str(clip_nm_count)), unsafe_allow_html=True
-                )
-                acc_slot.markdown(
-                    _metric_html("Clip Accidents", str(clip_acc_count)), unsafe_allow_html=True
-                )
-                vru_slot.markdown(
-                    _metric_html(
-                        "VRUs / Vehicles", f"{assessment.vru_count} / {assessment.vehicle_count}"
+                bento_slot.markdown(
+                    render_bento_kpis(
+                        [
+                            ("Stream FPS", f"{stream_fps:.1f}"),
+                            ("Max Scene Speed", f"{assessment.max_scene_speed_kmh:.1f} km/h"),
+                            ("Clip Near-Misses", str(clip_nm_count)),
+                            ("Clip Accidents", str(clip_acc_count)),
+                            (
+                                "VRUs / Vehicles",
+                                f"{assessment.vru_count} / {assessment.vehicle_count}",
+                            ),
+                            ("Scale Calib", calib_str),
+                        ]
                     ),
                     unsafe_allow_html=True,
                 )
@@ -698,13 +493,13 @@ def render_live_monitor(
             cap.release()
             evidence_buf.flush_pending(on_post_saved=store.update_post_screenshot)
 
-    # Incident Timeline + Downloads below player
+    # Forensic Incident Evidence Timeline + Exports
     st.divider()
     incidents = store.list_incidents()
 
     dl_head, dl_btn1, dl_btn2 = st.columns([2.2, 1.0, 1.0])
     with dl_head:
-        st.subheader(f"📋 Incident Evidence Timeline ({len(incidents)} logged)")
+        st.subheader(f"📋 Forensic Incident Timeline ({len(incidents)} logged)")
     with dl_btn1:
         html_report = generate_html_report(incidents)
         st.download_button(
@@ -727,7 +522,7 @@ def render_live_monitor(
         st.info("No incidents logged yet. Start a demo clip or upload a video above.")
     else:
         for idx, inc in enumerate(incidents):
-            _render_incident_card(inc, expanded=(idx == 0))
+            render_incident_card(inc, expanded=(idx == 0))
 
 
 # ==============================================================================
@@ -743,13 +538,14 @@ def render_safety_copilot(
 ) -> None:
     st.subheader("🤖 Safety Copilot (Cited Offline Hybrid RAG)")
     st.caption(
-        "Metadata-filtered + BM25-ranked retrieval over SQLite incidents with strict grounding and abstention."
+        "Metadata-filtered + BM25-ranked retrieval over SQLite incidents with speed, "
+        "fault-attribution context, strict grounding, and abstention."
     )
 
     sample_prompts = [
         "Summarize all accidents detected",
+        "Who caused the accident and at what speed?",
         "Show critical pedestrian near-misses",
-        "List high-risk vehicle interactions",
         "Any snowstorm truck crashes?",
     ]
 
@@ -765,7 +561,7 @@ def render_safety_copilot(
         user_query = q_col.text_input(
             "Ask a safety question about logged footage",
             value=chosen_prompt or st.session_state.get("copilot_query_input", ""),
-            placeholder="e.g., Summarize all accidents detected or Show pedestrian near-misses at dusk",
+            placeholder="e.g., Who caused the accident and at what speed?",
         )
         submitted = btn_col.form_submit_button(
             "Ask Copilot", type="primary", use_container_width=True
@@ -789,15 +585,15 @@ def render_safety_copilot(
         st.info("Click a sample prompt above or ask a question about the logged incidents.")
         return
 
-    # Badges & Latency
     b1, b2, b3 = st.columns([1.2, 1.2, 2.0])
     if resp.abstained:
         b1.markdown(
-            '<span class="vc-pill vc-pill-amber">ABSTAINED: TRUE</span>', unsafe_allow_html=True
+            '<span class="vc-pill vc-pill-amber"><span class="vc-dot vc-dot-amber"></span>ABSTAINED: TRUE</span>',
+            unsafe_allow_html=True,
         )
     else:
         b1.markdown(
-            '<span class="vc-pill vc-pill-green">GROUNDED • ABSTAINED: FALSE</span>',
+            '<span class="vc-pill vc-pill-green"><span class="vc-dot vc-dot-green"></span>GROUNDED &bull; ABSTAINED: FALSE</span>',
             unsafe_allow_html=True,
         )
     b2.caption(f"Retrieval Latency: **{resp.latency_ms:.2f} ms** | Mode: `{resp.mode}`")
@@ -812,7 +608,7 @@ def render_safety_copilot(
         st.divider()
         st.markdown(f"**Cited Evidence Screenshots ({len(resp.cited_incidents)}):**")
         for inc in resp.cited_incidents:
-            _render_incident_card(inc, expanded=True)
+            render_incident_card(inc, expanded=True)
 
 
 # ==============================================================================
@@ -870,7 +666,8 @@ def render_eval_scorecard() -> None:
 
     if eval_res is None:
         st.info(
-            "Click **Run Live Deterministic Self-Test** above to benchmark ONNX CPU speed and RAG regression gates."
+            "Click **Run Live Deterministic Self-Test** above to benchmark ONNX CPU speed "
+            "and RAG regression gates."
         )
         return
 
@@ -929,13 +726,39 @@ def main() -> None:
 
     with st.sidebar:
         st.title("🚦 VisionCore Viva")
-        st.caption("Portable CPU Edition • Zero Docker • Zero PyTorch")
+        st.caption("Traffic Telemetry Console • Zero Docker • Zero PyTorch")
 
         if MODEL_PATH.is_file():
             size_mb = MODEL_PATH.stat().st_size / (1024 * 1024)
             st.success(f"ONNX Ready ({size_mb:.1f} MB, CPU)")
         else:
             st.error("Missing models/yolov8n.onnx")
+
+        st.divider()
+        st.markdown("**Telemetry & Alert Controls**")
+        audio_enabled = st.toggle(
+            "Enable Audio Alert Siren",
+            value=True,
+            help="Plays zero-dependency Web Audio chimes on NEAR_MISS and siren bursts on ACCIDENT.",
+        )
+        sidebar_audio_slot = st.empty()
+        if st.button("🔊 Test Alert Signal", use_container_width=True):
+            st.toast("Test Alert Signal — AudioContext armed & siren verified", icon="🚨")
+            st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
+                sidebar_audio_slot,
+                "ACCIDENT",
+                f"test_{time.time():.3f}",
+                enabled=True,
+                bypass_cooldown=True,
+            )
+
+        calib_choice = st.select_slider(
+            "Camera Calibration (px/m)",
+            options=["Auto", 8, 10, 12, 16, 20, 25, 30, 40],
+            value="Auto",
+            help="Auto calibrates from median car length (4.5 m). Set manually for fixed CCTV mounts.",
+        )
+        manual_px_per_m = None if calib_choice == "Auto" else float(calib_choice)
 
         st.divider()
         st.markdown("**Optional LLM Enhancement**")
@@ -975,15 +798,7 @@ def main() -> None:
             st.session_state.pop("viva_last_frame_rgb", None)
             st.rerun()
 
-    st.markdown(
-        """
-        <div class="vc-hero">
-          <h1>VisionCore Portable Viva — Real-Time Accident & Near-Miss Safety Monitor</h1>
-          <p>CPU-only YOLOv8n ONNX • Two-Tier Collision Physics • 3-Frame Ring-Buffer Evidence • Offline Cited RAG • Zero Docker</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    render_header(model_ready=MODEL_PATH.is_file(), video_active=False)
 
     tab1, tab2, tab3 = st.tabs(
         [
@@ -998,6 +813,9 @@ def main() -> None:
             store,
             sidebar_acc_slot=sidebar_acc_slot,
             sidebar_nm_slot=sidebar_nm_slot,
+            audio_enabled=audio_enabled,
+            manual_px_per_meter=manual_px_per_m,
+            audio_slot=sidebar_audio_slot,
         )
     with tab2:
         render_safety_copilot(store, api_key=api_key, base_url=base_url, model_name=model_name)
