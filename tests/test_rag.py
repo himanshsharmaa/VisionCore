@@ -1,5 +1,5 @@
 """
-Unit tests for Sprint 3: Hybrid RAG components.
+Unit tests for Hybrid RAG components.
 
 Tests query parser, retriever, generator, and citation verifier.
 """

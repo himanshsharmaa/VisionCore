@@ -1,9 +1,8 @@
 """
-Traffic Safety Telemetry Design System & Reusable UI Components for VisionCore.
+Traffic Safety Telemetry Stylesheet & UI Components for VisionCore.
 
-Implements the obsidian telemetry theme tokens, SVG header mark, Bento KPI grid,
-live visual alert banners, forensic incident cards (with speed & fault attribution),
-and zero-dependency Web Audio API alert chimes.
+Provides the dark telemetry stylesheet, inline SVG mark, KPI grid,
+live alert banners, incident evidence cards, and Web Audio alert tones.
 """
 
 from __future__ import annotations
@@ -336,7 +335,7 @@ def render_status_html(status: str, risk_score: int, lighting: str) -> str:
 
 
 def render_bento_kpis(items: list[tuple[str, str]]) -> str:
-    """Return HTML for a modular 2-column Bento KPI grid with tabular-nums."""
+    """Return HTML for a 2-column telemetry KPI grid with tabular numerals."""
     tiles = "".join(
         f'<div class="vc-bento-tile"><small>{html_lib.escape(lbl)}</small>'
         f"<strong>{html_lib.escape(val)}</strong></div>"
@@ -357,7 +356,7 @@ def render_alert_banner(
     if status == "ACCIDENT":
         cls = "vc-alert-accident"
         if faulty_party and affected_party:
-            title = f"CRITICAL ALERT: COLLISION DETECTED &mdash; {html_lib.escape(faulty_party)} &rarr; {html_lib.escape(affected_party)}"
+            title = f"CRITICAL ALERT: COLLISION DETECTED - {html_lib.escape(faulty_party)} &rarr; {html_lib.escape(affected_party)}"
         else:
             title = "CRITICAL ALERT: COLLISION DETECTED"
         dot = '<span class="vc-dot vc-dot-red vc-dot-pulse"></span>'
@@ -367,7 +366,7 @@ def render_alert_banner(
         dot = '<span class="vc-dot vc-dot-amber vc-dot-pulse"></span>'
     else:
         cls = "vc-alert-safe"
-        title = "MONITORING &mdash; NO ACTIVE THREATS"
+        title = "MONITORING - NO ACTIVE THREATS"
         dot = '<span class="vc-dot vc-dot-green"></span>'
 
     slot.markdown(
@@ -406,7 +405,7 @@ def render_incident_card(inc: VivaIncident, expanded: bool = False) -> None:
     tag_prefix = "ACCIDENT" if is_acc else "NEAR-MISS"
     fault_snip = f" | Fault: {inc.faulty_party}" if getattr(inc, "faulty_party", "") else ""
     label = (
-        f"{'🔴' if is_acc else '🟠'} {tag_prefix} ({inc.severity}) | "
+        f"[{tag_prefix}] ({inc.severity}) | "
         f"{inc.event_id} | {inc.video_name} @ {inc.video_timestamp_sec:.1f}s | "
         f"{', '.join(inc.involved_objects)}{fault_snip}"
     )

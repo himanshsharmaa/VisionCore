@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Build the 100% Zero-Install "VisionCore_Portable" bundle and VisionCore_Portable.zip
+    Build the standalone "VisionCore_Portable" bundle and VisionCore_Portable.zip
     for Windows 10/11 (compatible locally and on GitHub Actions windows-latest).
 #>
 [CmdletBinding()]
@@ -122,7 +122,7 @@ $DstViva       = Join-Path $DstVisionCore "viva"
 New-Item -ItemType Directory -Path $DstViva -Force | Out-Null
 [System.IO.File]::WriteAllText(
     (Join-Path $DstVisionCore "__init__.py"),
-    '"""VisionCore Portable Viva Package."""' + "`r`n",
+    '"""VisionCore Portable Runtime Package."""' + "`r`n",
     $AsciiEnc
 )
 Get-ChildItem -Path $VivaSrc -Filter "*.py" -File | ForEach-Object {
@@ -173,7 +173,7 @@ $BatContent = @(
     "if not exist ""%~dp0models\yolov8n.onnx"" goto :not_extracted",
     "",
     "echo ============================================================",
-    "echo   VisionCore Portable Viva Edition (Zero-Install USB Mode)",
+    "echo   VisionCore Portable Windows Edition",
     "echo ============================================================",
     "echo Starting Streamlit dashboard on http://localhost:8501 ...",
     """%~dp0runtime\python.exe"" -m streamlit run ""%~dp0viva_app.py"" --server.port 8501 --server.headless false",

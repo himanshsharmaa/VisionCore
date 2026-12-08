@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ============================================================
-echo   VisionCore Portable Viva Edition (Windows Launcher)
+echo   VisionCore Portable Windows Launcher
 echo ============================================================
 
 REM 1. Locate Python 3.10+
@@ -39,7 +39,7 @@ if not exist ".venv_viva\Scripts\python.exe" (
 
 ".venv_viva\Scripts\python.exe" -c "import streamlit, onnxruntime, cv2, numpy, PIL, pydantic" >nul 2>&1
 if %errorlevel% neq 0 (
-    echo [2/3] Installing Portable Viva dependencies ^(requirements-viva.txt^)...
+    echo [2/3] Installing VisionCore portable dependencies ^(requirements-viva.txt^)...
     ".venv_viva\Scripts\python.exe" -m pip install --upgrade pip
     ".venv_viva\Scripts\python.exe" -m pip install -r requirements-viva.txt
     if !errorlevel! neq 0 (
@@ -48,7 +48,7 @@ if %errorlevel% neq 0 (
         exit /b 1
     )
 ) else (
-    echo [2/3] Portable Viva environment already ready.
+    echo [2/3] VisionCore portable environment already ready.
 )
 
 REM 3. Verify ONNX model exists
@@ -60,6 +60,6 @@ if not exist "models\yolov8n.onnx" (
 )
 
 REM 4. Launch Streamlit dashboard
-echo [3/3] Starting VisionCore Portable Viva Dashboard...
+echo [3/3] Starting VisionCore Dashboard...
 ".venv_viva\Scripts\streamlit.exe" run viva_app.py --server.headless false --theme.base dark
 endlocal

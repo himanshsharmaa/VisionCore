@@ -21,7 +21,6 @@ from visioncore.config import settings
 # Page configuration
 st.set_page_config(
     page_title="VisionCore Dashboard",
-    page_icon="🚦",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -160,21 +159,25 @@ def get_keyframe_url(event_id: str) -> str:
 
 def render_pipeline_monitor():
     """Render Pipeline Monitor tab."""
-    st.header("🎥 Pipeline Monitor")
-    st.caption("Upload traffic video → detect VRUs → track → risk score → incidents")
+    st.header("Pipeline Monitor")
+    st.caption("Upload traffic video -> detect VRUs -> track -> risk score -> incidents")
 
     # Health status
     health = check_api_health()
     if health:
-        status_color = {"healthy": "🟢", "degraded": "🟡", "unhealthy": "🔴"}
+        status_label = {
+            "healthy": "[OK]",
+            "degraded": "[DEGRADED]",
+            "unhealthy": "[UNHEALTHY]",
+        }
         st.success(
-            f"{status_color.get(health['status'], '⚪')} "
+            f"{status_label.get(health['status'], '[INFO]')} "
             f"API: {health['status'].title()} ({health.get('mode', 'database')} mode) | "
             f"MongoDB: {health['mongodb']} | "
             f"Vector: {health['vector_backend']}"
         )
     else:
-        st.error("🔴 API unreachable - start FastAPI server on port 8000")
+        st.error("API unreachable - start FastAPI server on port 8000")
 
     # File uploader
     st.subheader("Upload Video")
@@ -198,7 +201,7 @@ def render_pipeline_monitor():
             index=0,
         )
 
-    if uploaded_file and st.button("🚀 Process Video", type="primary"):
+    if uploaded_file and st.button("Process Video", type="primary"):
         with st.spinner("Uploading and starting processing..."):
             result = upload_video(uploaded_file, min_severity, detector_backend)
 
@@ -226,12 +229,12 @@ def render_pipeline_monitor():
                         progress_bar.progress(1.0)
                         if status["status"] == "completed":
                             st.success(
-                                f"✅ Completed! Found {status.get('incidents_count', 0)} incidents"
+                                f"Completed! Found {status.get('incidents_count', 0)} incidents"
                             )
                             if status.get("incident_ids"):
                                 st.json(status["incident_ids"])
                         else:
-                            st.error(f"❌ Failed: {status.get('message', 'Unknown error')}")
+                            st.error(f"Failed: {status.get('message', 'Unknown error')}")
                         break
                 else:
                     status_text.text("Waiting for task to start...")
@@ -241,7 +244,7 @@ def render_pipeline_monitor():
     st.subheader("Recent Incidents")
 
     # Filters
-    with st.expander("🔍 Filters", expanded=False):
+    with st.expander("Filters", expanded=False):
         fcol1, fcol2, fcol3 = st.columns(3)
         with fcol1:
             filter_class = st.selectbox("VRU Class", ["All", "person", "bicycle", "motorcycle"])
@@ -280,7 +283,7 @@ def render_pipeline_monitor():
                     **Summary:** {inc["summary_text"]}
                     """)
                 with col3:
-                    if st.button("🔍 Details", key=f"detail_{inc['event_id']}"):
+                    if st.button("Details", key=f"detail_{inc['event_id']}"):
                         st.session_state["selected_incident"] = inc
                         st.rerun()
                 st.divider()
@@ -295,8 +298,8 @@ def render_pipeline_monitor():
 
 def render_safety_copilot():
     """Render Safety Copilot (RAG) tab."""
-    st.header("🤖 Safety Copilot")
-    st.caption("Ask natural-language safety questions — get grounded answers with citations")
+    st.header("Safety Copilot")
+    st.caption("Ask natural-language safety questions to get grounded answers with citations")
 
     # Retrieval mode selector
     mode = st.selectbox(
@@ -317,7 +320,7 @@ def render_safety_copilot():
             if msg["role"] == "assistant" and "metadata" in msg:
                 meta = msg["metadata"]
                 if meta.get("cited_event_ids"):
-                    with st.expander("📋 Cited Events"):
+                    with st.expander("Cited Events"):
                         for eid in meta["cited_event_ids"]:
                             st.caption(f"`{eid}`")
                 if meta.get("keyframes"):
@@ -325,7 +328,7 @@ def render_safety_copilot():
                     for kf in meta["keyframes"]:
                         st.caption(f"`{kf}`")
                 if meta.get("abstained"):
-                    st.warning("⚠️ Answer abstained — insufficient context")
+                    st.warning("Answer abstained - insufficient context")
 
     # Chat input
     if prompt := st.chat_input("Ask about near-misses, risk patterns, VRU behavior..."):
@@ -345,7 +348,7 @@ def render_safety_copilot():
 
                 # Show metadata
                 if result.get("cited_event_ids"):
-                    with st.expander("📋 Cited Events"):
+                    with st.expander("Cited Events"):
                         for eid in result["cited_event_ids"]:
                             st.caption(f"`{eid}`")
                             # Show keyframe thumbnail
@@ -359,7 +362,7 @@ def render_safety_copilot():
 
                 if abstained:
                     st.warning(
-                        "⚠️ Answer abstained — insufficient relevant incidents in knowledge base"
+                        "Answer abstained - insufficient relevant incidents in knowledge base"
                     )
 
                 st.caption(
@@ -391,7 +394,7 @@ def render_safety_copilot():
 
 def render_eval_scorecard():
     """Render Eval Scorecard tab."""
-    st.header("📊 Eval Scorecard")
+    st.header("Eval Scorecard")
     st.caption("Retrieval ablation, CV latency benchmarks, and CI regression status")
 
     # Get latest eval
@@ -447,7 +450,7 @@ def render_eval_scorecard():
 
         # Highlight best mode
         best = max(ablation, key=lambda x: x["recall_at_5"])
-        st.success(f"🏆 Best mode: **{best['mode']}** (Recall@5: {best['recall_at_5']:.3f})")
+        st.success(f"Best mode: **{best['mode']}** (Recall@5: {best['recall_at_5']:.3f})")
 
     st.divider()
 
@@ -462,11 +465,11 @@ def render_eval_scorecard():
     st.info("GitHub Actions workflow: `.github/workflows/ci.yml`")
     st.markdown("""
     **Regression Gates:**
-    - ✅ Ruff lint/format check
-    - ✅ Unit & API tests (61 tests)
-    - ✅ RAG regression gate (Recall@5, Citation Precision, Abstention Accuracy)
-    - ✅ CV regression gate (latency, recall)
-    - ✅ Docker build verification
+    - [PASS] Ruff lint/format check
+    - [PASS] Unit & API tests (61 tests)
+    - [PASS] RAG regression gate (Recall@5, Citation Precision, Abstention Accuracy)
+    - [PASS] CV regression gate (latency, recall)
+    - [PASS] Docker build verification
     """)
 
 
@@ -479,7 +482,7 @@ def main():
     """Main dashboard entry point."""
     # Sidebar
     with st.sidebar:
-        st.title("🚦 VisionCore")
+        st.title("VisionCore")
         st.caption("VRU Detection + Hybrid RAG + Evaluation")
 
         health = check_api_health()
@@ -495,7 +498,7 @@ def main():
         # Navigation
         tab = st.radio(
             "Navigation",
-            ["🎥 Pipeline Monitor", "🤖 Safety Copilot", "📊 Eval Scorecard"],
+            ["Pipeline Monitor", "Safety Copilot", "Eval Scorecard"],
             index=0,
         )
 
@@ -504,11 +507,11 @@ def main():
         st.caption("[GitHub](https://github.com) | [Docs](/docs)")
 
     # Render selected tab
-    if tab == "🎥 Pipeline Monitor":
+    if tab == "Pipeline Monitor":
         render_pipeline_monitor()
-    elif tab == "🤖 Safety Copilot":
+    elif tab == "Safety Copilot":
         render_safety_copilot()
-    elif tab == "📊 Eval Scorecard":
+    elif tab == "Eval Scorecard":
         render_eval_scorecard()
 
 

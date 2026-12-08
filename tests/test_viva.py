@@ -1,5 +1,5 @@
 """
-Comprehensive headless tests and end-to-end smoke test for VisionCore Portable Viva Mode.
+Comprehensive headless tests and end-to-end smoke test for VisionCore standalone CPU mode.
 
 Verifies:
 1. Zero forbidden heavy dependencies (torch, ultralytics, sentence_transformers, pymongo, qdrant_client).

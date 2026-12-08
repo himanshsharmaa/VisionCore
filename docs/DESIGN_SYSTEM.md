@@ -1,6 +1,6 @@
-# VisionCore Design System — Traffic Safety Telemetry Command Center
+# VisionCore Design System - Traffic Safety Telemetry UI
 
-> Aesthetic & engineering specification for **VisionCore Portable Viva Edition**. Modeled after autonomous safety consoles and traffic operations telemetry monitors: high contrast, calm dark obsidian surfaces, strict semantic signal colors, tabular monospace telemetry, and zero decorative clutter.
+> UI and visual telemetry specification for **VisionCore**: dark obsidian surfaces, high-contrast status colors, tabular monospace telemetry, and minimal chrome.
 
 ---
 
@@ -18,15 +18,15 @@
 |---|---|---|
 | `--vc-canvas` | `#090B10` | Primary deep obsidian viewport background |
 | `--vc-surface` | `#11151E` | Elevated sidebar, tabs, and container chrome |
-| `--vc-card` | `#161B26` | Interactive Bento KPI tiles and incident cards |
+| `--vc-card` | `#161B26` | KPI metric tiles and incident cards |
 | `--vc-border` | `rgba(255, 255, 255, 0.08)` | Hairline structural separation (`1px solid`) |
 | `--vc-border-active` | `rgba(255, 255, 255, 0.18)` | Hover/focus interactive border highlight |
 | `--vc-ink` | `#F8FAFC` | Primary headings, labels, and KPI figures |
 | `--vc-muted` | `#94A3B8` | Secondary captions, units, and timestamps |
-| `--vc-safe` | `#10B981` | Safe Emerald — normal VRU/roadway clear state |
-| `--vc-amber` | `#F59E0B` | Near-Miss Amber — elevated TTC / converging risk |
-| `--vc-crimson` | `#EF4444` | Accident Crimson — collision alert & faulty party |
-| `--vc-cyan` | `#06B6D4` | Telemetry Cyan — normal vehicle overlays & metadata |
+| `--vc-safe` | `#10B981` | Safe Emerald - normal VRU/roadway clear state |
+| `--vc-amber` | `#F59E0B` | Near-Miss Amber - elevated TTC / converging risk |
+| `--vc-crimson` | `#EF4444` | Accident Crimson - collision alert & faulty party |
+| `--vc-cyan` | `#06B6D4` | Telemetry Cyan - normal vehicle overlays & metadata |
 
 ---
 
@@ -40,7 +40,7 @@
 
 ## 4. Layout & Motion Discipline
 
-- **Bento Telemetry Grid:** Modular fixed-height KPI tiles (`Stream FPS`, `Max Scene Speed`, `Clip Near-Misses`, `Clip Accidents`, `Active VRUs / Veh`) paired with a 2.2:1 video-to-telemetry workspace split.
+- **Telemetry KPI Grid:** Fixed-height KPI tiles (`Stream FPS`, `Max Scene Speed`, `Clip Near-Misses`, `Clip Accidents`, `Active VRUs / Veh`) paired with a 2.2:1 video-to-telemetry workspace split.
 - **Micro-Dot Status Pills:** Compact capsule badges (`border-radius: 999px`) pairing a 7px status dot with uppercase tracking (`0.05em`).
 - **Motion Curve:** Interactive card and border transitions use `180ms cubic-bezier(0.22, 1, 0.36, 1)`.
 - **Reduced Motion:** Global `@media (prefers-reduced-motion: reduce)` disables pulsing shadows, recording dot blinks, and transition motion.

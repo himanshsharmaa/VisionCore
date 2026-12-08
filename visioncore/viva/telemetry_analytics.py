@@ -1,8 +1,7 @@
 """
-Vehicle Speed Estimation & Deterministic Faulty Party Attribution
-for VisionCore Portable Viva Mode.
+Vehicle Speed Estimation and Fault Attribution Utilities.
 
-Pure NumPy/math + Pydantic v2 — zero heavy runtime dependencies.
+Uses NumPy and Pydantic v2.
 """
 
 from __future__ import annotations

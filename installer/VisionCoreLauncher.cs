@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("VisionCore")]
-[assembly: AssemblyDescription("VisionCore Portable Viva - Real-Time Safety Monitor Launcher")]
+[assembly: AssemblyDescription("VisionCore - Real-Time Safety Monitor Launcher")]
 [assembly: AssemblyProduct("VisionCore")]
 [assembly: AssemblyVersion("1.1.0.0")]
 

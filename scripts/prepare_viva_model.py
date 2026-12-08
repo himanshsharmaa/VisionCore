@@ -1,5 +1,5 @@
 """
-Prepare the portable ONNX detection model for VisionCore Portable Viva Mode.
+Prepare the portable ONNX detection model for VisionCore standalone CPU runtime.
 
 Run once on a machine with PyTorch/Ultralytics installed:
     python scripts/prepare_viva_model.py

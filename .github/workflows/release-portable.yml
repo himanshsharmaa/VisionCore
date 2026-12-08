@@ -93,14 +93,14 @@ jobs:
             VisionCore_Portable.zip
           generate_release_notes: true
           body: |
-            ## VisionCore Portable Viva Edition (Windows 10/11 — Zero Admin / Zero Prerequisites)
+            ## VisionCore Portable Windows Release
 
-            Run real-time traffic accident & near-miss detection, 3-frame evidence logging, and offline Cited Safety RAG on **any Windows 10/11 CPU laptop** — **no Python, Docker, MongoDB, admin rights, or GPU required**.
+            Run real-time traffic accident & near-miss detection, 3-frame evidence logging, and offline Cited Safety RAG on **any Windows 10/11 CPU laptop** (no Python, Docker, MongoDB, admin rights, or GPU required).
 
-            ### Recommended 1-Click Installer (`VisionCore_Setup.exe`)
+            ### Single-Click Installer (`VisionCore_Setup.exe`)
             1. **Download `VisionCore_Setup.exe`** from the Assets below.
-            2. **Run `VisionCore_Setup.exe`** *(if Windows SmartScreen appears, click More info → Run anyway — installs to `%LOCALAPPDATA%\VisionCore` with no admin prompt)*.
-            3. **Click Finish** — VisionCore opens automatically in your browser at `http://localhost:8501` (with Desktop & Start Menu shortcuts created).
+            2. **Run `VisionCore_Setup.exe`** *(if Windows SmartScreen appears, click More info -> Run anyway - installs to `%LOCALAPPDATA%\VisionCore` without admin rights)*.
+            3. **Click Finish** - VisionCore opens in your browser at `http://localhost:8501` (with Desktop & Start Menu shortcuts created).
 
-            ### Alternative USB / No-Install ZIP (`VisionCore_Portable.zip`)
-            Download **`VisionCore_Portable.zip`** → right-click **Extract All...** → double-click **`VisionCore.exe`** (or `START_VISIONCORE.bat`).
+            ### Portable ZIP (`VisionCore_Portable.zip`)
+            Download **`VisionCore_Portable.zip`** -> right-click **Extract All...** -> double-click **`VisionCore.exe`** (or `START_VISIONCORE.bat`).

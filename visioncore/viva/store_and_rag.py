@@ -1,6 +1,6 @@
 """
-Zero-Install Local Storage (SQLite + JSON), Base64 HTML Evidence Report Generator,
-and Offline-Safe Hybrid RAG Copilot for VisionCore Portable Viva Mode.
+Local Storage (SQLite + JSON), Base64 HTML Evidence Report Generator,
+and Offline Hybrid RAG Copilot for VisionCore.
 
 Zero MongoDB, Qdrant, Sentence-Transformers, or PyTorch dependencies.
 """
@@ -75,7 +75,7 @@ class RAGCopilotResponse(BaseModel):
 
 class VivaIncidentStore:
     """
-    Thread-safe SQLite + JSON store for VisionCore Portable Viva incidents.
+    Thread-safe SQLite + JSON store for VisionCore incidents.
     Default paths: artifacts/viva_incidents.db and artifacts/viva_incidents.json.
     """
 
@@ -350,7 +350,7 @@ def _encode_image_data_uri(path_str: str) -> str | None:
 
 def generate_html_report(
     incidents: list[VivaIncident],
-    title: str = "VisionCore Portable Viva — Traffic Safety Evidence Report",
+    title: str = "VisionCore - Traffic Safety Evidence Report",
 ) -> str:
     """
     Generate a self-contained HTML report with base64-embedded pre/peak/post
@@ -966,7 +966,7 @@ def _verify_llm_citations(
 
 class VivaSafetyCopilot:
     """
-    Offline-safe hybrid RAG copilot over SQLite-logged Viva incidents.
+    Offline-safe hybrid RAG copilot over SQLite-logged incidents.
     Uses metadata filtering + pure-Python BM25 + strict grounding/abstention,
     with optional OpenAI-compatible generation when an API key is supplied.
     """
@@ -1072,7 +1072,7 @@ class VivaSafetyCopilot:
             )
             lines.append(
                 f"- **[{inc.event_id}]** `{inc.event_type}` ({inc.severity}, {inc.lighting}) "
-                f"at **{inc.video_timestamp_sec:.1f}s** in `{inc.video_name}` — "
+                f"at **{inc.video_timestamp_sec:.1f}s** in `{inc.video_name}` - "
                 f"{objs} | Risk `{inc.risk_score}/100`, TTC `{ttc_str}`, "
                 f"IoU `{inc.overlap_iou:.2f}`, Speed Drop `{inc.speed_drop_pct:.1f}%`"
                 f"{spd_str}{fault_str}. {inc.summary_text}"

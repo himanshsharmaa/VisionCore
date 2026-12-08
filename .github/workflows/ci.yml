@@ -1,5 +1,5 @@
 # VisionCore GitHub Actions CI/CD Workflow
-# Runs on every push/PR: lint → test → regression gate → docker build
+# Runs on every push/PR: lint -> test -> regression gate -> docker build
 
 name: VisionCore CI/CD
 

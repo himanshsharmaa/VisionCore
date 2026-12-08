@@ -4,6 +4,7 @@ Download Sample Data for VisionCore Demo and Evaluation.
 Downloads 4 demo video clips from Pexels + BDD100K eval slice.
 Run: python scripts/fetch_sample_data.py
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -78,13 +79,13 @@ def download_file(
         if expected_sha256:
             actual = compute_sha256(dest)
             if actual == expected_sha256:
-                print(f"✓ Already exists (verified): {dest.name}")
+                print(f"[OK] Already exists (verified): {dest.name}")
                 return True
             else:
-                print(f"⚠ File exists but hash mismatch, re-downloading: {dest.name}")
+                print(f"[WARN] File exists but hash mismatch, re-downloading: {dest.name}")
                 dest.unlink()
         else:
-            print(f"✓ Already exists: {dest.name}")
+            print(f"[OK] Already exists: {dest.name}")
             return True
 
     print(f"Downloading: {dest.name}")
@@ -109,17 +110,17 @@ def download_file(
             if expected_sha256:
                 actual = compute_sha256(dest)
                 if actual != expected_sha256:
-                    print("✗ SHA256 mismatch!")
+                    print("[ERROR] SHA256 mismatch!")
                     print(f"  Expected: {expected_sha256}")
                     print(f"  Actual:   {actual}")
                     dest.unlink()
                     return False
 
-            print(f"✓ Downloaded: {dest.name} ({dest.stat().st_size / 1024 / 1024:.1f} MB)")
+            print(f"[OK] Downloaded: {dest.name} ({dest.stat().st_size / 1024 / 1024:.1f} MB)")
             return True
 
     except Exception as e:
-        print(f"✗ Download failed: {e}")
+        print(f"[ERROR] Download failed: {e}")
         if dest.exists():
             dest.unlink()
         return False
@@ -198,7 +199,7 @@ def create_data_manifest(data_dir: Path) -> None:
     with open(manifest_path, "w") as f:
         json.dump(manifest, indent=2)
 
-    print(f"\n✓ Manifest created: {manifest_path}")
+    print(f"\n[OK] Manifest created: {manifest_path}")
 
 
 def main():
@@ -245,9 +246,9 @@ def main():
     create_data_manifest(data_dir)
 
     if overall_success:
-        print("\n✓ All downloads completed successfully!")
+        print("\n[OK] All downloads completed successfully!")
     else:
-        print("\n✗ Some downloads failed. Check errors above.")
+        print("\n[ERROR] Some downloads failed. Check errors above.")
         return 1
 
     return 0
@@ -255,4 +256,5 @@ def main():
 
 if __name__ == "__main__":
     from datetime import datetime
+
     exit(main())

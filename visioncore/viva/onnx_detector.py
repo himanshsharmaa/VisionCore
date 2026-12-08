@@ -1,8 +1,7 @@
 """
-Pure ONNX YOLOv8 Detector for VisionCore Portable Viva Mode.
+ONNX Runtime YOLOv8 Detector using CPU Execution.
 
-Uses only onnxruntime (CPUExecutionProvider), OpenCV, and NumPy.
-Zero PyTorch, Ultralytics, Sentence-Transformers, MongoDB, or Qdrant dependencies.
+Uses onnxruntime (CPUExecutionProvider), OpenCV, and NumPy.
 """
 
 from __future__ import annotations

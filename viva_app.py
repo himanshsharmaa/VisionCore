@@ -1,10 +1,10 @@
 """
-VisionCore Portable Viva Edition — Traffic Telemetry Command Center.
+VisionCore Traffic Telemetry & Incident Monitor.
 
-Zero-Docker, CPU-only, offline-ready traffic safety & accident detection demo:
-- Tab 1: Live Accident Monitor (ONNX CPU + Est. Speed + Fault Attribution + Audio/Visual Alerts)
+Standalone CPU-only traffic safety and accident analysis dashboard:
+- Tab 1: Live Accident Monitor (ONNX CPU + Est. Speed + Fault Attribution + Alerts)
 - Tab 2: Safety Copilot (Offline BM25 Hybrid RAG + strict grounding/abstention + citations)
-- Tab 3: Eval Scorecard (Real saved benchmarks + 1-click deterministic live self-test)
+- Tab 3: Eval Scorecard (Saved benchmarks + deterministic self-test)
 """
 
 from __future__ import annotations
@@ -44,7 +44,6 @@ from visioncore.viva.theme import (
 
 st.set_page_config(
     page_title="VisionCore Telemetry Console",
-    page_icon="🚦",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -98,7 +97,7 @@ def render_live_monitor(
     manual_px_per_meter: float | None = None,
     audio_slot: Any = None,
 ) -> None:
-    st.subheader("🎥 Live Accident & Telemetry Monitor")
+    st.subheader("Live Accident & Telemetry Monitor")
     st.caption(
         "CPU-only ONNX YOLOv8n detection, smoothed km/h speed estimation, deterministic "
         "faulty-party attribution, and 30-frame ring-buffer evidence capture."
@@ -135,7 +134,7 @@ def render_live_monitor(
             uploaded = st.file_uploader(
                 "Upload traffic / dashcam / CCTV clip",
                 type=["mp4", "avi", "mov", "mkv"],
-                help="Processed locally on CPU — zero cloud upload required.",
+                help="Processed locally on CPU; no external uploads.",
             )
             if uploaded is not None:
                 selected_video_path = _save_uploaded_video(uploaded)
@@ -162,7 +161,7 @@ def render_live_monitor(
         st.write("")
         st.write("")
         start_clicked = st.button(
-            "▶ Start Demo",
+            "Start Demo",
             type="primary",
             disabled=selected_video_path is None,
             use_container_width=True,
@@ -170,7 +169,7 @@ def render_live_monitor(
     with ctrl4:
         st.write("")
         st.write("")
-        stop_clicked = st.button("⏹ Stop", use_container_width=True)
+        stop_clicked = st.button("Stop", use_container_width=True)
 
     if stop_clicked:
         st.session_state["viva_last_run_summary"] = "Stream stopped by user."
@@ -199,7 +198,7 @@ def render_live_monitor(
             if ok:
                 video_slot.image(
                     cv2.cvtColor(first_frame, cv2.COLOR_BGR2RGB),
-                    caption=f"Ready: {selected_video_path.name} — Click 'Start Demo'",
+                    caption=f"Ready: {selected_video_path.name} - Click 'Start Demo'",
                     use_container_width=True,
                 )
         else:
@@ -216,7 +215,7 @@ def render_live_monitor(
         bento_slot.markdown(
             render_bento_kpis(
                 [
-                    ("Stream FPS", "—"),
+                    ("Stream FPS", "--"),
                     ("Max Scene Speed", "0.0 km/h"),
                     ("Clip Near-Misses", "0"),
                     ("Clip Accidents", "0"),
@@ -358,7 +357,6 @@ def render_live_monitor(
                         st.toast(
                             f"ACCIDENT DETECTED ({video_t:.1f}s): "
                             f"{', '.join(trig.involved_objects)}{fault_note}",
-                            icon="🚨",
                         )
                         st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
                             audio_slot,
@@ -378,7 +376,6 @@ def render_live_monitor(
                         st.toast(
                             f"NEAR-MISS RISK ({video_t:.1f}s): "
                             f"{', '.join(trig.involved_objects)}{ttc_msg}",
-                            icon="⚠️",
                         )
                         st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
                             audio_slot,
@@ -405,7 +402,7 @@ def render_live_monitor(
                 elif assessment.status == "NEAR_MISS" and assessment.near_misses:
                     nm0 = assessment.near_misses[0]
                     ttc_s = f"{nm0.min_ttc_sec:.2f}s" if nm0.min_ttc_sec is not None else "N/A"
-                    b_head = f"{', '.join(nm0.involved_objects)} — TTC {ttc_s}"
+                    b_head = f"{', '.join(nm0.involved_objects)} - TTC {ttc_s}"
                     b_det = (
                         f"Max {assessment.max_scene_speed_kmh:.0f} km/h | "
                         f"Risk {assessment.risk_score}/100"
@@ -499,19 +496,19 @@ def render_live_monitor(
 
     dl_head, dl_btn1, dl_btn2 = st.columns([2.2, 1.0, 1.0])
     with dl_head:
-        st.subheader(f"📋 Forensic Incident Timeline ({len(incidents)} logged)")
+        st.subheader(f"Incident Evidence Timeline ({len(incidents)} logged)")
     with dl_btn1:
         html_report = generate_html_report(incidents)
         st.download_button(
-            "📄 Download HTML Evidence Report",
+            "Download HTML Evidence Report",
             data=html_report.encode("utf-8"),
-            file_name="visioncore_viva_evidence_report.html",
+            file_name="visioncore_evidence_report.html",
             mime="text/html",
             use_container_width=True,
         )
     with dl_btn2:
         st.download_button(
-            "📦 Download JSON Log",
+            "Download JSON Log",
             data=store.export_json_text().encode("utf-8"),
             file_name="viva_incidents.json",
             mime="application/json",
@@ -536,7 +533,7 @@ def render_safety_copilot(
     base_url: str,
     model_name: str,
 ) -> None:
-    st.subheader("🤖 Safety Copilot (Cited Offline Hybrid RAG)")
+    st.subheader("Safety Copilot (Cited Offline Hybrid RAG)")
     st.caption(
         "Metadata-filtered + BM25-ranked retrieval over SQLite incidents with speed, "
         "fault-attribution context, strict grounding, and abstention."
@@ -600,7 +597,7 @@ def render_safety_copilot(
     b3.caption(f"Parsed Filters: `{json.dumps(resp.parsed_filters)}`")
 
     if resp.abstained:
-        st.warning(f"⚠️ **Abstained:** {resp.answer}")
+        st.warning(f"**Abstained:** {resp.answer}")
     else:
         st.markdown(resp.answer)
 
@@ -630,21 +627,21 @@ def _load_saved_eval_files() -> list[tuple[str, Any]]:
 
 
 def render_eval_scorecard() -> None:
-    st.subheader("📊 Eval Scorecard & Deterministic Self-Test")
+    st.subheader("Eval Scorecard & Self-Test")
     st.caption(
-        "Loads saved benchmark artifacts if present, or runs a fast 1-click CPU ONNX + "
-        "15-query Golden RAG/Citation/Abstention check against isolated SQLite."
+        "Loads saved benchmark artifacts if present, or runs a CPU ONNX and "
+        "15-query Golden RAG/Citation/Abstention check against local SQLite."
     )
 
     saved_benchmarks = _load_saved_eval_files()
     if saved_benchmarks:
         st.markdown("### Saved Benchmark Artifacts")
         for fname, payload in saved_benchmarks:
-            with st.expander(f"📁 {fname}", expanded=False):
+            with st.expander(fname, expanded=False):
                 st.json(payload)
         st.divider()
 
-    run_btn = st.button("🚀 Run Live Deterministic Self-Test", type="primary")
+    run_btn = st.button("Run Live Self-Test", type="primary")
     if run_btn:
         if not MODEL_PATH.is_file():
             st.error(f"Cannot run ONNX self-test: `{MODEL_PATH}` not found.")
@@ -666,7 +663,7 @@ def render_eval_scorecard() -> None:
 
     if eval_res is None:
         st.info(
-            "Click **Run Live Deterministic Self-Test** above to benchmark ONNX CPU speed "
+            "Click **Run Live Self-Test** above to benchmark ONNX CPU speed "
             "and RAG regression gates."
         )
         return
@@ -676,11 +673,9 @@ def render_eval_scorecard() -> None:
     gates = eval_res["gates"]
 
     if eval_res.get("all_passed"):
-        st.success(
-            f"✅ All {len(gates)} regression gates PASSED (ran at {eval_res['timestamp_utc']})"
-        )
+        st.success(f"All {len(gates)} regression gates PASSED (ran at {eval_res['timestamp_utc']})")
     else:
-        st.error("⚠️ One or more regression gates FAILED")
+        st.error("One or more regression gates FAILED")
 
     k1, k2, k3, k4, k5 = st.columns(5)
     k1.metric("ONNX CPU FPS", f"{cv['fps']:.1f}")
@@ -694,13 +689,13 @@ def render_eval_scorecard() -> None:
         {
             "Gate": g["gate"],
             "Measured Value": g["value"],
-            "Status": "✅ PASS" if g["passed"] else "❌ FAIL",
+            "Status": "PASS" if g["passed"] else "FAIL",
         }
         for g in gates
     ]
     st.dataframe(gate_rows, use_container_width=True, hide_index=True)
 
-    with st.expander("📋 15-Query Golden Retrieval & Abstention Breakdown", expanded=False):
+    with st.expander("15-Query Golden Retrieval & Abstention Breakdown", expanded=False):
         case_rows = [
             {
                 "ID": c["id"],
@@ -709,7 +704,7 @@ def render_eval_scorecard() -> None:
                 "Abstained": c["abstained"],
                 "Cited": c["cited_count"],
                 "Latency (ms)": c["latency_ms"],
-                "Result": "✅ PASS" if c["passed"] else "❌ FAIL",
+                "Result": "PASS" if c["passed"] else "FAIL",
             }
             for c in rag["cases"]
         ]
@@ -725,8 +720,8 @@ def main() -> None:
     store = get_store()
 
     with st.sidebar:
-        st.title("🚦 VisionCore Viva")
-        st.caption("Traffic Telemetry Console • Zero Docker • Zero PyTorch")
+        st.title("VisionCore")
+        st.caption("Traffic Telemetry & Incident Monitor")
 
         if MODEL_PATH.is_file():
             size_mb = MODEL_PATH.stat().st_size / (1024 * 1024)
@@ -742,8 +737,8 @@ def main() -> None:
             help="Plays zero-dependency Web Audio chimes on NEAR_MISS and siren bursts on ACCIDENT.",
         )
         sidebar_audio_slot = st.empty()
-        if st.button("🔊 Test Alert Signal", use_container_width=True):
-            st.toast("Test Alert Signal — AudioContext armed & siren verified", icon="🚨")
+        if st.button("Test Alert Signal", use_container_width=True):
+            st.toast("Test Alert Signal - AudioContext armed and siren verified")
             st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
                 sidebar_audio_slot,
                 "ACCIDENT",
@@ -786,7 +781,7 @@ def main() -> None:
         sidebar_acc_slot.metric("Accidents", acc_total)
         sidebar_nm_slot.metric("Near-Misses", nm_total)
 
-        if st.button("🗑️ Clear Logged Incidents", use_container_width=True):
+        if st.button("Clear Logged Incidents", use_container_width=True):
             store.clear_incidents()
             if EVIDENCE_DIR.is_dir():
                 shutil.rmtree(EVIDENCE_DIR, ignore_errors=True)
@@ -802,9 +797,9 @@ def main() -> None:
 
     tab1, tab2, tab3 = st.tabs(
         [
-            "🎥 Live Accident Monitor",
-            "🤖 Safety Copilot (Cited RAG)",
-            "📊 Eval Scorecard",
+            "Live Accident Monitor",
+            "Safety Copilot (Cited RAG)",
+            "Eval Scorecard",
         ]
     )
 

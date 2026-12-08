@@ -60,11 +60,11 @@ graph TB
 | `pipeline.py` | Orchestrator + event deduplication + keyframe save | <5ms |
 
 **Key Design Decisions:**
-- **Zero LLM calls** in hot path — pure deterministic CV
+- **Zero LLM calls** in hot path - deterministic CV only
 - **ONNX Runtime** for CPU deployment on free cloud tiers
 - **ByteTrack** for persistent `track_id` across occlusions
 - **TTC Proxy**: Bounding box area expansion rate + zone proximity (no radar/lidar required)
-- **Event deduplication**: Collapse multi-frame tracks → single Incident JSON per near-miss
+- **Event deduplication**: Collapse multi-frame tracks into a single Incident JSON per near-miss
 
 ### 2. Async Persistence & API Layer (`visioncore/storage/`, `visioncore/api/`)
 
@@ -114,8 +114,8 @@ graph TB
 
 **Retrieval Modes:**
 - `dense_only`: Pure vector similarity (BGE embeddings)
-- `hybrid`: Vector + MongoDB metadata pre-filter → top-20
-- `hybrid_rerank`: Hybrid + Cross-Encoder rerank top-20 → top-5
+- `hybrid`: Vector + MongoDB metadata pre-filter (top-20)
+- `hybrid_rerank`: Hybrid + Cross-Encoder rerank (top-20 to top-5)
 
 **Response Contract:**
 ```json
@@ -151,7 +151,7 @@ graph TB
 |-----------|------------|
 | Dashboard | Streamlit 3-tab: Pipeline Monitor / Safety Copilot / Eval Scorecard |
 | Container | Multi-stage Dockerfile (non-root, ONNX CPU, healthcheck) |
-| CI/CD | GitHub Actions: ruff → tests → regression gate → Docker build |
+| CI/CD | GitHub Actions: ruff -> tests -> regression gate -> Docker build |
 | Cloud | Render / Railway / HF Spaces + MongoDB Atlas M0 |
 
 ## Data Flow Summary
@@ -185,7 +185,7 @@ graph TB
 
 ## Extensibility Points
 
-1. **Detector backend**: Swap YOLOv8 → YOLOv9/YOLO-World via `Detector` protocol
+1. **Detector backend**: Swap YOLOv8 for YOLOv9/YOLO-World via `Detector` protocol
 2. **Vector backend**: Add Pinecone/Weaviate via `VectorStore` interface
 3. **LLM provider**: Add Anthropic/Azure/OpenRouter via `LLMClient` protocol
 4. **Risk models**: Plugin TTC calculators via `RiskScorer` protocol

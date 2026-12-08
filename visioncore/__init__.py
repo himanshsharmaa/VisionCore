@@ -16,7 +16,7 @@ __description__ = (
 
 
 def __getattr__(name: str) -> Any:
-    """Lazily expose settings so portable Viva imports never require pydantic-settings."""
+    """Lazily expose settings so standalone runtime imports do not require pydantic-settings."""
     if name == "settings":
         from visioncore.config import settings as _settings
 

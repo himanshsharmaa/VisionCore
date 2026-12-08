@@ -1,5 +1,5 @@
 """
-Unit tests for Sprint 1: Perception Hot Path.
+Unit tests for the perception hot path.
 
 Tests TTC calculation, polygon hit logic, lighting classification,
 event deduplication, and tracker behavior on synthetic tracks.

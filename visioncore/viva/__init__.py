@@ -1,8 +1,8 @@
 """
-VisionCore Portable Viva Edition.
+VisionCore Standalone CPU Runtime Package.
 
-Self-contained CPU-only traffic safety package with zero Docker, MongoDB,
-Qdrant, or PyTorch runtime dependencies.
+Self-contained traffic safety pipeline using ONNX Runtime, OpenCV, NumPy,
+and local SQLite persistence.
 """
 
 from __future__ import annotations

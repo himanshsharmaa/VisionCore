@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "============================================================"
-echo "  VisionCore Portable Viva Edition (Mac/Linux Launcher)"
+echo "  VisionCore Portable Launcher (macOS/Linux)"
 echo "============================================================"
 
 # 1. Locate Python 3.10+
@@ -30,11 +30,11 @@ if [ ! -x ".venv_viva/bin/python" ]; then
 fi
 
 if ! .venv_viva/bin/python -c "import streamlit, onnxruntime, cv2, numpy, PIL, pydantic" >/dev/null 2>&1; then
-  echo "[2/3] Installing Portable Viva dependencies (requirements-viva.txt)..."
+  echo "[2/3] Installing VisionCore portable dependencies (requirements-viva.txt)..."
   .venv_viva/bin/python -m pip install --upgrade pip
   .venv_viva/bin/python -m pip install -r requirements-viva.txt
 else
-  echo "[2/3] Portable Viva environment already ready."
+  echo "[2/3] VisionCore portable environment already ready."
 fi
 
 # 3. Verify ONNX model exists
@@ -45,5 +45,5 @@ if [ ! -f "models/yolov8n.onnx" ]; then
 fi
 
 # 4. Launch Streamlit dashboard
-echo "[3/3] Starting VisionCore Portable Viva Dashboard..."
+echo "[3/3] Starting VisionCore Dashboard..."
 exec .venv_viva/bin/streamlit run viva_app.py --server.headless false --theme.base dark

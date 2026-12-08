@@ -10,7 +10,7 @@
 
 ## Overview
 
-VisionCore detects **Vulnerable Road Users (VRUs)** — pedestrians, cyclists, and two-wheelers — in real-time video streams, identifies near-miss incidents using tracking + Time-to-Collision (TTC) heuristics, enables strictly cited natural-language safety queries via **Hybrid RAG**, and enforces quality with a **dual-layer evaluation harness** in CI.
+VisionCore detects **Vulnerable Road Users (VRUs)** (pedestrians, cyclists, and two-wheelers) in real-time video streams, identifies near-miss incidents using tracking + Time-to-Collision (TTC) heuristics, enables strictly cited natural-language safety queries via **Hybrid RAG**, and enforces quality with a **dual-layer evaluation harness** in CI.
 
 ### Key Capabilities
 
@@ -22,17 +22,17 @@ VisionCore detects **Vulnerable Road Users (VRUs)** — pedestrians, cyclists, a
 
 ---
 
-## Zero-Install Portable Windows Demo
+## Portable Windows Release
 
-Want to run the live accident & near-miss detector, 3-frame evidence logger, and offline Safety Copilot on **any Windows 10/11 CPU laptop** with zero Python, Docker, MongoDB, admin rights, or GPU setup?
+Run the live accident & near-miss detector, 3-frame evidence logger, and offline Safety Copilot on **any Windows 10/11 CPU laptop** without installing Python, Docker, MongoDB, or GPU drivers.
 
-### Option 1: Single-Click Installer (`VisionCore_Setup.exe` — Recommended)
+### Option 1: Single-Click Installer (`VisionCore_Setup.exe`)
 1. Download **`VisionCore_Setup.exe`** from the [GitHub Releases page](https://github.com/himanshsharmaa/VisionCore/releases).
-2. Run **`VisionCore_Setup.exe`** *(installs cleanly into `%LOCALAPPDATA%\VisionCore` with no UAC/admin prompt; if SmartScreen prompts, click **More info → Run anyway**)*.
-3. Click **Finish** — the dashboard launches automatically at `http://localhost:8501` and adds Desktop/Start Menu shortcuts.
+2. Run **`VisionCore_Setup.exe`** *(installs into `%LOCALAPPDATA%\VisionCore` without admin rights; if SmartScreen prompts, click **More info -> Run anyway**)*.
+3. Click **Finish** - the dashboard opens at `http://localhost:8501` and adds Desktop/Start Menu shortcuts.
 
-### Option 2: Portable USB ZIP (`VisionCore_Portable.zip`)
-Download **`VisionCore_Portable.zip`** → right-click **Extract All...** → double-click **`VisionCore.exe`** (or `START_VISIONCORE.bat`).
+### Option 2: Portable ZIP (`VisionCore_Portable.zip`)
+Download **`VisionCore_Portable.zip`** -> right-click **Extract All...** -> double-click **`VisionCore.exe`** (or `START_VISIONCORE.bat`).
 
 ---
 
@@ -227,7 +227,7 @@ VisionCore/
 │   └── config.py       # Pydantic Settings
 ├── scripts/            # Export, seeding, utility scripts
 ├── tests/              # Unit + Integration Tests
-├── docs/               # Architecture + Sprint Board
+├── docs/               # Architecture & milestone docs
 ├── artifacts/          # Generated keyframes
 ├── .github/workflows/  # GitHub Actions CI/CD
 ├── docker-compose.yml  # Local infrastructure
@@ -241,18 +241,18 @@ VisionCore/
 
 ---
 
-## Sprint Progress
+## Development Milestones
 
-| Sprint | Goal | Status |
-|--------|------|--------|
-| **0** | Repository Foundation, Architecture & DevOps | ✅ Done |
-| **1** | Real-Time Perception Hot Path (YOLOv8 + ByteTrack + Risk) | ✅ Done |
-| **2** | Async MongoDB Persistence & FastAPI Core Service | ✅ Done |
-| **3** | Hybrid RAG & Deterministic Citation Engine | ✅ Done |
-| **4** | Dual-Layer Evaluation Harness & CI Regression Gates | ✅ Done |
-| **5** | 3-Tab Demo UI, CI/CD Pipeline & Cloud Deployment | ✅ Done |
+| Phase | Scope | Status |
+|-------|-------|--------|
+| **0** | Repository Foundation, Architecture & DevOps | Done |
+| **1** | Real-Time Perception Hot Path (YOLOv8 + ByteTrack + Risk) | Done |
+| **2** | Async MongoDB Persistence & FastAPI Core Service | Done |
+| **3** | Hybrid RAG & Deterministic Citation Engine | Done |
+| **4** | Dual-Layer Evaluation Harness & CI Regression Gates | Done |
+| **5** | 3-Tab Demo UI, CI/CD Pipeline & Cloud Deployment | Done |
 
-See [SPRINT_BOARD.md](docs/SPRINT_BOARD.md) for detailed tracking.
+See [SPRINT_BOARD.md](docs/SPRINT_BOARD.md) for milestone notes.
 
 ---
 
@@ -281,7 +281,7 @@ DANGER_ZONE_POLYGON=[[0.3,0.6],[0.7,0.6],[0.7,0.9],[0.3,0.9]]
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/health` | MongoDB + Vector backend health |
-| `POST` | `/api/v1/ingest/video` | Process video → incidents + keyframes |
+| `POST` | `/api/v1/ingest/video` | Process video -> incidents + keyframes |
 | `GET` | `/api/v1/incidents` | Filtered incident query |
 | `POST` | `/api/v1/rag/query` | Grounded safety query |
 | `GET` | `/api/v1/evals/latest` | Latest benchmark results |
@@ -315,7 +315,7 @@ curl -X POST http://localhost:8000/api/v1/rag/query \
 
 1. **MongoDB Atlas M0 Free Tier**
    - Create cluster at [cloud.mongodb.com](https://cloud.mongodb.com)
-   - Get connection string → set as `MONGODB_URI` in Render env vars
+   - Get connection string and set as `MONGODB_URI` in Render env vars
    - Create Atlas Vector Search index using [`atlas_vector_index.json`](atlas_vector_index.json)
 
 2. **Render Blueprint**
@@ -332,7 +332,7 @@ curl -X POST http://localhost:8000/api/v1/rag/query \
    - `MONGODB_URI`: MongoDB Atlas connection string
    - `OLLAMA_BASE_URL`: If using external Ollama instance
 
-4. **Deploy** → Render auto-builds and deploys on push to main
+4. **Deploy** - Render builds and deploys on push to main
 
 ### Option 2: Hugging Face Spaces (Docker)
 
@@ -459,5 +459,5 @@ MIT License - see [LICENSE](LICENSE) for details.
 
 1. Follow [Conventional Commits](https://www.conventionalcommits.org/)
 2. Run `ruff check . && ruff format . && pytest` before PR
-3. Update `docs/SPRINT_BOARD.md` with verification evidence
-4. Ensure all DoD criteria pass for the target sprint
+3. Update `docs/SPRINT_BOARD.md` with verification notes
+4. Ensure all CI checks and regression gates pass

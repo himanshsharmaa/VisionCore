@@ -1,5 +1,5 @@
 """
-Live Video Overlay HUD Renderer for VisionCore Portable Viva Mode.
+Live Video Overlay HUD Renderer for VisionCore.
 
 Draws crisp OpenCV annotations directly onto frames:
 - Subtle danger-zone roadway corridor
@@ -153,7 +153,7 @@ def render_overlay_frame(
     show_speeds: bool = True,
 ) -> np.ndarray:
     """
-    Render full VisionCore Portable Viva HUD overlay onto a BGR frame copy.
+    Render VisionCore HUD overlay onto a BGR frame copy.
     """
     canvas = frame_bgr.copy()
     h, w = canvas.shape[:2]

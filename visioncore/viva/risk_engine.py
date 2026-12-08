@@ -1,10 +1,10 @@
 """
-Lightweight Pure-NumPy Multi-Object Tracker, Two-Tier Accident & Near-Miss Engine,
-and 30-Frame Ring-Buffer Evidence Capture for VisionCore Portable Viva Mode.
+NumPy Multi-Object Tracker, Accident & Near-Miss Risk Engine,
+and 30-Frame Ring-Buffer Evidence Capture.
 
-Tier 1 (AMBER): NEAR_MISS — converging trajectories with TTC < threshold, OR
+Tier 1 (AMBER): NEAR_MISS - converging trajectories with TTC < threshold, OR
     rapid bounding-box expansion inside the forward roadway danger zone.
-Tier 2 (RED):   ACCIDENT  — pairwise IoU overlap >= threshold PLUS at least one
+Tier 2 (RED):   ACCIDENT  - pairwise IoU overlap >= threshold PLUS at least one
     impact confirmation signal (velocity drop / deflection, fallen VRU aspect flip,
     or sustained stationary roadway overlap).
 """
