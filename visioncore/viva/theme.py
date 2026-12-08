@@ -280,16 +280,17 @@ def inject_telemetry_theme() -> None:
 
 def render_header(model_ready: bool, video_active: bool = False) -> None:
     """Render the custom inline SVG Traffic Radar header mark and live status pill."""
-    svg_logo = """
-    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="37" height="37" rx="9" fill="#090B10" stroke="rgba(255,255,255,0.16)"/>
-      <circle cx="20" cy="20" r="13" stroke="#06B6D4" stroke-opacity="0.35" stroke-width="1.3"/>
-      <circle cx="20" cy="20" r="8" stroke="#10B981" stroke-opacity="0.65" stroke-width="1.3" stroke-dasharray="3 2"/>
-      <path d="M20 20L30 11" stroke="#06B6D4" stroke-width="1.8" stroke-linecap="round"/>
-      <circle cx="20" cy="20" r="2.6" fill="#10B981"/>
-      <circle cx="29" cy="12" r="2.2" fill="#F59E0B"/>
-    </svg>
-    """
+    svg_logo = (
+        '<svg width="40" height="40" viewBox="0 0 40 40" fill="none" '
+        'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        '<rect x="1.5" y="1.5" width="37" height="37" rx="9" fill="#090B10" stroke="rgba(255,255,255,0.16)"/>'
+        '<circle cx="20" cy="20" r="13" stroke="#06B6D4" stroke-opacity="0.35" stroke-width="1.3"/>'
+        '<circle cx="20" cy="20" r="8" stroke="#10B981" stroke-opacity="0.65" stroke-width="1.3" stroke-dasharray="3 2"/>'
+        '<path d="M20 20L30 11" stroke="#06B6D4" stroke-width="1.8" stroke-linecap="round"/>'
+        '<circle cx="20" cy="20" r="2.6" fill="#10B981"/>'
+        '<circle cx="29" cy="12" r="2.2" fill="#F59E0B"/>'
+        "</svg>"
+    )
     if video_active:
         badge_dot = '<span class="vc-dot vc-dot-red vc-dot-pulse"></span>LIVE STREAM'
     elif model_ready:
@@ -297,21 +298,22 @@ def render_header(model_ready: bool, video_active: bool = False) -> None:
     else:
         badge_dot = '<span class="vc-dot vc-dot-amber"></span>MODEL MISSING'
 
-    st.markdown(
-        f"""
-        <div class="vc-header-shell">
-          <div class="vc-header-brand">
-            {svg_logo}
-            <div>
-              <h1 class="vc-header-title">VisionCore Telemetry Console</h1>
-              <p class="vc-header-sub">CPU-Only YOLOv8n ONNX &bull; Est. Speed &amp; Fault Attribution &bull; 3-Frame Evidence &bull; Offline Cited RAG</p>
-            </div>
-          </div>
-          <div class="vc-live-badge">{badge_dot}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    header_html = (
+        '<div class="vc-header-shell">'
+        '<div class="vc-header-brand">'
+        f"{svg_logo}"
+        "<div>"
+        '<h1 class="vc-header-title">VisionCore Telemetry Console</h1>'
+        '<p class="vc-header-sub">'
+        "CPU-Only YOLOv8n ONNX &bull; Est. Speed &amp; Fault Attribution &bull; "
+        "3-Frame Evidence &bull; Offline Cited RAG"
+        "</p>"
+        "</div>"
+        "</div>"
+        f'<div class="vc-live-badge">{badge_dot}</div>'
+        "</div>"
     )
+    st.markdown(header_html, unsafe_allow_html=True)
 
 
 def render_status_html(status: str, risk_score: int, lighting: str) -> str:
@@ -369,18 +371,16 @@ def render_alert_banner(
         title = "MONITORING - NO ACTIVE THREATS"
         dot = '<span class="vc-dot vc-dot-green"></span>'
 
-    slot.markdown(
-        f"""
-        <div class="vc-alert-banner {cls}">
-          <span style="display:inline-flex; align-items:center; gap:9px;">
-            {dot}
-            <span><strong>{title}</strong> &bull; {html_lib.escape(headline)}</span>
-          </span>
-          <span class="vc-num" style="font-size:0.82rem; opacity:0.95;">{html_lib.escape(detail)}</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    banner_html = (
+        f'<div class="vc-alert-banner {cls}">'
+        '<span style="display:inline-flex; align-items:center; gap:9px;">'
+        f"{dot}"
+        f"<span><strong>{title}</strong> &bull; {html_lib.escape(headline)}</span>"
+        "</span>"
+        f'<span class="vc-num" style="font-size:0.82rem; opacity:0.95;">{html_lib.escape(detail)}</span>'
+        "</div>"
     )
+    slot.markdown(banner_html, unsafe_allow_html=True)
 
 
 def render_feed_card_html(event_type: str, event_id: str, t_sec: float, summary: str) -> str:
