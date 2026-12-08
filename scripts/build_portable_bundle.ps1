@@ -38,6 +38,7 @@ $AppSrc   = Join-Path $RepoRoot "viva_app.py"
 $VivaSrc  = Join-Path $RepoRoot "visioncore\viva"
 $ReqSrc   = Join-Path $RepoRoot "requirements-viva.txt"
 $DemoSrc  = Join-Path $RepoRoot "demo_videos"
+$AssetsSrc = Join-Path $RepoRoot "assets"
 
 foreach ($reqPath in @($ModelSrc, $AppSrc, $VivaSrc, $ReqSrc)) {
     if (-not (Test-Path $reqPath)) {
@@ -58,6 +59,7 @@ New-Item -ItemType Directory -Path $RuntimeDir -Force | Out-Null
 New-Item -ItemType Directory -Path $SitePkgDir -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $BundleDir "models") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $BundleDir "demo_videos") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $BundleDir "assets") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $BundleDir "artifacts") -Force | Out-Null
 
 # 2. Download and extract official Python 3.11.9 Windows Embeddable Package
@@ -113,8 +115,8 @@ if (-not $KeepInstallers) {
     Remove-Item -Path $PythonZipPath -Force -ErrorAction SilentlyContinue
 }
 
-# 5. Copy portable app files, model, and demo_videos (strip __pycache__ and .pyc)
-Write-Host "[5/7] Copying app files, models\yolov8n.onnx, and demo_videos\..."
+# 5. Copy portable app files, model, assets, and demo_videos (strip __pycache__ and .pyc)
+Write-Host "[5/7] Copying app files, models\yolov8n.onnx, assets\, and demo_videos\..."
 Copy-Item -Path $AppSrc -Destination (Join-Path $BundleDir "viva_app.py") -Force
 
 $DstVisionCore = Join-Path $BundleDir "visioncore"
@@ -137,20 +139,29 @@ if (Test-Path $DemoSrc) {
     }
 }
 
+if (Test-Path $AssetsSrc) {
+    Copy-Item -Path (Join-Path $AssetsSrc "*") -Destination (Join-Path $BundleDir "assets") -Recurse -Force
+}
+
 $DstStreamlitCfgDir = Join-Path $BundleDir ".streamlit"
 New-Item -ItemType Directory -Path $DstStreamlitCfgDir -Force | Out-Null
-$StreamlitToml = @(
-    "[theme]",
-    'base = "dark"',
-    "",
-    "[browser]",
-    "gatherUsageStats = false"
-) -join "`r`n"
-[System.IO.File]::WriteAllText(
-    (Join-Path $DstStreamlitCfgDir "config.toml"),
-    "$StreamlitToml`r`n",
-    $Utf8NoBom
-)
+$RepoStreamlitToml = Join-Path $RepoRoot ".streamlit\config.toml"
+if (Test-Path $RepoStreamlitToml) {
+    Copy-Item -Path $RepoStreamlitToml -Destination (Join-Path $DstStreamlitCfgDir "config.toml") -Force
+} else {
+    $StreamlitToml = @(
+        "[theme]",
+        'base = "dark"',
+        "",
+        "[browser]",
+        "gatherUsageStats = false"
+    ) -join "`r`n"
+    [System.IO.File]::WriteAllText(
+        (Join-Path $DstStreamlitCfgDir "config.toml"),
+        "$StreamlitToml`r`n",
+        $Utf8NoBom
+    )
+}
 
 # Strip any __pycache__ directories and .pyc files across VisionCore_Portable
 Get-ChildItem -Path $BundleDir -Directory -Recurse -Filter "__pycache__" -ErrorAction SilentlyContinue |

@@ -44,6 +44,15 @@ from visioncore.viva.telemetry_analytics import (
     SpeedEstimator,
     TrackSpeedSnapshot,
 )
+from visioncore.viva.theme import (
+    DEFAULT_ALERT_AUDIO_PATH,
+    build_audio_alert_html,
+    build_mute_audio_html,
+    detect_audio_mime,
+    load_alert_audio_b64,
+    sync_audio_mute_state,
+    trigger_audio_alert,
+)
 
 
 def _det(
@@ -498,3 +507,134 @@ def test_sqlite_migration_and_fault_speed_rag(tmp_path: Path):
     fastest = copilot.ask("Which vehicle was fastest during the crash?")
     assert fastest.abstained is False
     assert "viva_acc_fault_99" in fastest.cited_event_ids
+
+
+def test_custom_alert_audio_mime_html_and_fallback(tmp_path: Path, monkeypatch):
+    # 1. MIME detection from first 12 header bytes
+    assert detect_audio_mime(b"OggS\x00\x02\x00\x00\x00\x00\x00\x00") == "audio/ogg"
+    assert detect_audio_mime(b"\x00\x00\x00\x18ftypmp42\x00\x00") == "audio/mp4"
+    assert detect_audio_mime(b"RIFF\x24\x00\x00\x00WAVE") == "audio/wav"
+    assert detect_audio_mime(b"ID3\x04\x00\x00\x00\x00\x12\x18TSSE") == "audio/mpeg"
+
+    # 2. Bundled trimmed assets/alert_sound.mpeg loads & generates playback HTML
+    assert DEFAULT_ALERT_AUDIO_PATH.is_file()
+    assert DEFAULT_ALERT_AUDIO_PATH.stat().st_size <= 40_000
+    loaded = load_alert_audio_b64()
+    assert loaded is not None
+    mime, b64 = loaded
+    assert mime in {"audio/ogg", "audio/mp4", "audio/wav", "audio/mpeg"}
+    assert len(b64) > 100
+
+    html_a = build_audio_alert_html(
+        event_type="ACCIDENT",
+        nonce="alert_nonce_1",
+        start_sec=0.0,
+    )
+    assert f"var mime='{mime}'" in html_a
+    assert f"data:{mime};base64," in html_a
+    assert "decodeAudioData" in html_a
+    assert "startAt=0.000" in html_a
+    assert "loadedmetadata" in html_a
+    assert "audio.readyState" in html_a
+    assert "audio.play()" in html_a
+    assert "window.parent" in html_a
+    assert "__vcActiveAlertAudio" in html_a
+    assert "<" not in html_a.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+    assert ">" not in html_a.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+    assert 'data-audio-nonce="alert_nonce_1"' in html_a
+
+    # Explicit offset/duration mode (e.g., start_sec=4.0, duration_sec=6.0)
+    html_offset = build_audio_alert_html(
+        event_type="ACCIDENT",
+        nonce="alert_offset",
+        start_sec=4.0,
+        duration_sec=6.0,
+    )
+    assert "startAt=4.000" in html_offset
+    assert "durSec=6.000" in html_offset
+
+    # Auto-generated time.time_ns() nonces are unique across consecutive triggers
+    html_auto_1 = build_audio_alert_html(event_type="NEAR_MISS", start_sec=0.0)
+    html_auto_2 = build_audio_alert_html(event_type="NEAR_MISS", start_sec=0.0)
+    assert html_auto_1 != html_auto_2
+
+    # 3. Missing audio asset falls back cleanly to Web Audio API beep
+    missing_path = tmp_path / "does_not_exist.mpeg"
+    fallback_html = build_audio_alert_html(
+        event_type="NEAR_MISS",
+        nonce="fallback_1",
+        start_sec=0.0,
+        audio_path=missing_path,
+    )
+    assert "AudioContext" in fallback_html
+    assert 'data-audio-nonce="fallback_1"' in fallback_html
+
+    # 4. Mute & cooldown enforcement in trigger_audio_alert without needing browser
+    captured_html: list[str] = []
+    import visioncore.viva.theme as viva_theme
+
+    monkeypatch.setattr(viva_theme, "_embed_audio_html", lambda body: captured_html.append(body))
+
+    assert trigger_audio_alert("ACCIDENT", enabled=False, last_played_ts=10.0) == 10.0
+    assert captured_html == []
+
+    fired_1 = trigger_audio_alert(
+        "ACCIDENT",
+        enabled=True,
+        now_ts=100.0,
+        last_played_ts=None,
+        cooldown_sec=5.0,
+        start_sec=0.0,
+    )
+    assert fired_1 == pytest.approx(100.0)
+    assert len(captured_html) == 1
+    assert "startAt=0.000" in captured_html[0]
+
+    # Throttled within 5.0s cooldown window
+    throttled = trigger_audio_alert(
+        "NEAR_MISS",
+        enabled=True,
+        now_ts=102.0,
+        last_played_ts=fired_1,
+        cooldown_sec=5.0,
+        start_sec=0.0,
+    )
+    assert throttled == fired_1
+    assert len(captured_html) == 1
+
+    # Bypass cooldown (Test Alert Signal) fires immediately
+    bypassed = trigger_audio_alert(
+        "ACCIDENT",
+        enabled=True,
+        now_ts=102.5,
+        last_played_ts=fired_1,
+        cooldown_sec=5.0,
+        bypass_cooldown=True,
+        start_sec=0.0,
+    )
+    assert bypassed == pytest.approx(102.5)
+    assert len(captured_html) == 2
+
+    # Default unthrottled mode plays sound each time even 0.2s apart
+    each_time = trigger_audio_alert(
+        "NEAR_MISS",
+        enabled=True,
+        now_ts=102.7,
+        last_played_ts=bypassed,
+    )
+    assert each_time == pytest.approx(102.7)
+    assert len(captured_html) == 3
+
+    # Mute control HTML & immediate silence state propagation
+    mute_html = build_mute_audio_html(True, nonce="m1")
+    mute_js = mute_html.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+    assert "<" not in mute_js and ">" not in mute_js
+    assert "host.__vcAudioMuted=true" in mute_js
+    assert "__vcActiveAlertAudio" in mute_js
+
+    unmute_html = build_mute_audio_html(False, nonce="m2")
+    assert "host.__vcAudioMuted=false" in unmute_html
+
+    sync_audio_mute_state(True, nonce="m3")
+    assert len(captured_html) == 4
+    assert "host.__vcAudioMuted=true" in captured_html[3]

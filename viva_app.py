@@ -1,10 +1,11 @@
 """
-VisionCore Traffic Telemetry & Incident Monitor.
+VisionCore Optical Traffic Telemetry & Safety Monitor.
 
-Standalone CPU-only traffic safety and accident analysis dashboard:
-- Tab 1: Live Accident Monitor (ONNX CPU + Est. Speed + Fault Attribution + Alerts)
-- Tab 2: Safety Copilot (Offline BM25 Hybrid RAG + strict grounding/abstention + citations)
-- Tab 3: Eval Scorecard (Saved benchmarks + deterministic self-test)
+Standalone CPU-only traffic safety and accident analysis workstation:
+- Tab 1 (01 LIVE MONITOR): ONNX CPU detection, speed estimation, fault attribution,
+  docked alert ribbon, 4-card telemetry rail, and 3-frame evidence timeline
+- Tab 2 (02 SAFETY COPILOT): Offline BM25 Hybrid RAG with strict grounding & abstention
+- Tab 3 (03 EVAL SCORECARD): Latency/retrieval Bento summary and Altair regression gate charts
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import altair as alt
 import cv2
 import streamlit as st
 from visioncore.viva.onnx_detector import ONNXYOLODetector
@@ -28,26 +30,26 @@ from visioncore.viva.store_and_rag import (
     run_viva_self_test,
 )
 from visioncore.viva.theme import (
-    inject_telemetry_theme,
-    render_alert_banner,
-    render_bento_kpis,
+    inject_optical_theme,
+    render_alert_ribbon,
+    render_command_header,
     render_feed_card_html,
-    render_header,
-    render_incident_card,
-    render_status_html,
+    render_forensic_incident_card,
+    render_telemetry_rail,
+    sync_audio_mute_state,
     trigger_audio_alert,
 )
 
 # ==============================================================================
-# PAGE CONFIG & TELEMETRY DESIGN SYSTEM
+# PAGE CONFIG & OPTICAL TELEMETRY DESIGN SYSTEM
 # ==============================================================================
 
 st.set_page_config(
-    page_title="VisionCore Telemetry Console",
+    page_title="VisionCore - Optical Traffic Telemetry",
     layout="wide",
     initial_sidebar_state="expanded",
 )
-inject_telemetry_theme()
+inject_optical_theme()
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "models" / "yolov8n.onnx"
@@ -84,113 +86,160 @@ def _ordinal(n: int) -> str:
     return {1: "1st", 2: "2nd", 3: "3rd"}.get(n, f"{n}th")
 
 
+def _toggle_audio_mute() -> None:
+    new_muted = not bool(st.session_state.get("viva_audio_muted", False))
+    st.session_state["viva_audio_muted"] = new_muted
+    st.session_state["viva_mute_sync_pending"] = True
+
+
+def _build_ribbon_text(
+    status: str,
+    video_name: str,
+    video_t: float,
+    vru_count: int,
+    vehicle_count: int,
+    risk_score: int,
+    accidents: Any,
+    near_misses: Any,
+    fault_obj: Any,
+) -> tuple[str, str, str | None, float | None]:
+    if status == "ACCIDENT" and accidents:
+        a0 = accidents[0]
+        fault_p = fault_obj.faulty_party if fault_obj is not None else None
+        msg = f"{', '.join(a0.involved_objects)} collision"
+        detail = f"IoU {a0.overlap_iou:.2f} | Drop {a0.speed_drop_pct:.0f}%"
+        return msg, detail, fault_p, float(getattr(a0, "max_speed_kmh", 0.0) or 0.0)
+    if status == "NEAR_MISS" and near_misses:
+        nm0 = near_misses[0]
+        ttc_s = f"{nm0.min_ttc_sec:.2f}s" if nm0.min_ttc_sec is not None else "N/A"
+        msg = f"{', '.join(nm0.involved_objects)} - TTC {ttc_s}"
+        detail = f"Risk {risk_score}/100"
+        return msg, detail, None, None
+    msg = f"{video_name} (T+{video_t:.1f}s)"
+    detail = f"VRU {vru_count} | VEH {vehicle_count}"
+    return msg, detail, None, None
+
+
 # ==============================================================================
-# TAB 1: LIVE ACCIDENT MONITOR
+# TAB 1: 01 LIVE MONITOR
 # ==============================================================================
 
 
 def render_live_monitor(
     store: VivaIncidentStore,
-    sidebar_acc_slot: Any = None,
-    sidebar_nm_slot: Any = None,
+    sensitivity: str = "Balanced",
+    frame_skip: int = 2,
     audio_enabled: bool = True,
     manual_px_per_meter: float | None = None,
     audio_slot: Any = None,
+    sidebar_acc_slot: Any = None,
+    sidebar_nm_slot: Any = None,
 ) -> None:
-    st.subheader("Live Accident & Telemetry Monitor")
-    st.caption(
-        "CPU-only ONNX YOLOv8n detection, smoothed km/h speed estimation, deterministic "
-        "faulty-party attribution, and 30-frame ring-buffer evidence capture."
-    )
-
     if not MODEL_PATH.is_file():
         st.error(
             f"Missing ONNX model at `{MODEL_PATH}`. Run `python scripts/prepare_viva_model.py` "
-            "on a setup machine and copy `models/yolov8n.onnx` here."
+            "and place `models/yolov8n.onnx` in the workspace."
         )
         return
 
     demo_files = list_demo_videos()
-    src_col1, src_col2 = st.columns([1.2, 2.0])
+    source_options = ["Demo Clips", "Upload Video"] if demo_files else ["Upload Video"]
+    is_muted = bool(st.session_state.get("viva_audio_muted", False)) or (not bool(audio_enabled))
+
+    # Compact source strip directly above the optical viewport
+    src_col, clip_col, start_col, stop_col, mute_col = st.columns(
+        [1.10, 2.00, 0.70, 0.70, 0.85], vertical_alignment="bottom"
+    )
+    with src_col:
+        chosen_src = st.segmented_control(
+            "Video source",
+            options=source_options,
+            default=source_options[0],
+            key="viva_video_source_mode",
+        )
+        source_mode = chosen_src or source_options[0]
 
     selected_video_path: Path | None = None
-    with src_col1:
-        source_mode = st.radio(
-            "Video Source",
-            ["Pre-bundled Demo Clip", "Upload Video (.mp4/.avi/.mov)"]
-            if demo_files
-            else ["Upload Video (.mp4/.avi/.mov)"],
-            horizontal=True,
-        )
-
-    with src_col2:
-        if source_mode == "Pre-bundled Demo Clip" and demo_files:
+    with clip_col:
+        if source_mode == "Demo Clips" and demo_files:
             selected_video_path = st.selectbox(
-                "Select clip from demo_videos/",
+                "Select demo clip",
                 demo_files,
                 format_func=lambda p: p.name,
+                key="viva_demo_clip_select",
             )
         else:
             uploaded = st.file_uploader(
-                "Upload traffic / dashcam / CCTV clip",
+                "Upload traffic clip (.mp4, .avi, .mov, .mkv)",
                 type=["mp4", "avi", "mov", "mkv"],
-                help="Processed locally on CPU; no external uploads.",
+                help="Processed locally on CPU with zero external uploads.",
+                key="viva_video_uploader",
             )
             if uploaded is not None:
                 selected_video_path = _save_uploaded_video(uploaded)
 
-    ctrl1, ctrl2, ctrl3, ctrl4 = st.columns([1.4, 1.4, 0.8, 0.8])
-    with ctrl1:
-        sensitivity = st.select_slider(
-            "Sensitivity Preset",
-            options=["Strict", "Balanced", "High Sensitivity"],
-            value="Balanced",
-            help="Scales detector confidence, TTC horizon, IoU overlap, and deceleration thresholds live.",
-        )
-    with ctrl2:
-        frame_skip = st.select_slider(
-            "Frame Skip (CPU Speed)",
-            options=[1, 2, 3],
-            value=2,
-            format_func=lambda n: (
-                "1 (All frames)" if n == 1 else f"{n} (Every {_ordinal(n)} frame)"
-            ),
-            help="Increase frame skip for smoother playback on slower CPU laptops.",
-        )
-    with ctrl3:
-        st.write("")
-        st.write("")
+    with start_col:
         start_clicked = st.button(
-            "Start Demo",
+            "Start",
             type="primary",
             disabled=selected_video_path is None,
-            use_container_width=True,
+            width="stretch",
+            key="viva_start_btn",
         )
-    with ctrl4:
-        st.write("")
-        st.write("")
-        stop_clicked = st.button("Stop", use_container_width=True)
+    with stop_col:
+        stop_clicked = st.button("Stop", width="stretch", key="viva_stop_btn")
+    with mute_col:
+        st.button(
+            "Unmute Audio" if is_muted else "Mute Audio",
+            width="stretch",
+            key="monitor_mute_btn",
+            on_click=_toggle_audio_mute,
+            help="Mute or unmute warning sound playback immediately.",
+        )
 
     if stop_clicked:
-        st.session_state["viva_last_run_summary"] = "Stream stopped by user."
+        st.session_state["viva_last_run_summary"] = "Stream halted by operator."
 
-    alert_banner_slot = st.empty()
+    # 72% / 28% split: Optical Viewport + Telemetry Rail
+    viewport_col, rail_col = st.columns([2.55, 1.0])
+    with viewport_col:
+        alert_ribbon_slot = st.empty()
+        with st.container(border=True):
+            video_slot = st.empty()
+            progress_slot = st.empty()
+    with rail_col:
+        rail_slot = st.empty()
+        live_feed_slot = st.empty()
+
     if audio_slot is None:
         audio_slot = st.empty()
 
-    # Streaming Layout (2.2:1 Video to Telemetry Split)
-    canvas_col, metrics_col = st.columns([2.2, 1.0])
-    with canvas_col:
-        video_slot = st.empty()
-        progress_slot = st.empty()
-    with metrics_col:
-        status_slot = st.empty()
-        bento_slot = st.empty()
-        live_feed_slot = st.empty()
+    effective_audio = not is_muted
+    if st.session_state.pop("viva_mute_sync_pending", False):
+        sync_audio_mute_state(muted=is_muted, slot=audio_slot)
+
+    if st.session_state.pop("viva_test_audio_pending", False):
+        if effective_audio:
+            with audio_slot:
+                st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
+                    "ACCIDENT",
+                    enabled=True,
+                    bypass_cooldown=True,
+                    cooldown_sec=0.0,
+                    start_sec=0.0,
+                )
+        else:
+            sync_audio_mute_state(muted=True, slot=audio_slot)
+
+    calib_disp = f"{manual_px_per_meter:.0f} px/m" if manual_px_per_meter else "Auto"
 
     if not start_clicked:
         if "viva_last_frame_rgb" in st.session_state:
-            video_slot.image(st.session_state["viva_last_frame_rgb"], use_container_width=True)
+            video_slot.image(
+                st.session_state["viva_last_frame_rgb"],
+                width="stretch",
+                alt="Latest analyzed optical traffic frame with telemetry overlays",
+            )
         elif selected_video_path is not None and selected_video_path.is_file():
             cap_preview = cv2.VideoCapture(str(selected_video_path))
             ok, first_frame = cap_preview.read()
@@ -198,50 +247,65 @@ def render_live_monitor(
             if ok:
                 video_slot.image(
                     cv2.cvtColor(first_frame, cv2.COLOR_BGR2RGB),
-                    caption=f"Ready: {selected_video_path.name} - Click 'Start Demo'",
-                    use_container_width=True,
+                    caption=f"Standby: {selected_video_path.name} - click Start to run optical inference",
+                    width="stretch",
+                    alt=f"Preview frame of {selected_video_path.name}",
                 )
         else:
-            video_slot.info(
-                "Select a demo clip or upload a traffic video, then click **Start Demo**."
-            )
+            video_slot.info("Select a demo clip or upload a traffic video, then click **Start**.")
 
         summary_msg = st.session_state.get("viva_last_run_summary")
         if summary_msg:
             progress_slot.success(summary_msg)
 
-        status_slot.markdown(render_status_html("SAFE", 0, "day"), unsafe_allow_html=True)
-        calib_disp = f"{manual_px_per_meter:.0f} px/m" if manual_px_per_meter else "Auto"
-        bento_slot.markdown(
-            render_bento_kpis(
-                [
-                    ("Stream FPS", "--"),
-                    ("Max Scene Speed", "0.0 km/h"),
-                    ("Clip Near-Misses", "0"),
-                    ("Clip Accidents", "0"),
-                    ("Active VRUs / Veh", "0 / 0"),
-                    ("Calibration", calib_disp),
-                ]
-            ),
-            unsafe_allow_html=True,
-        )
+        saved_telemetry = st.session_state.get("viva_last_telemetry")
+        if saved_telemetry:
+            render_telemetry_rail(**saved_telemetry, calibration_label=calib_disp, slot=rail_slot)
+        else:
+            render_telemetry_rail(
+                status="SAFE",
+                fps=0.0,
+                peak_speed_kmh=0.0,
+                vru_count=0,
+                vehicle_count=0,
+                near_misses=0,
+                accidents=0,
+                risk_score=0,
+                lighting="day",
+                calibration_label=calib_disp,
+                slot=rail_slot,
+            )
+
         saved_alerts = st.session_state.get("viva_last_alerts", [])
         if saved_alerts:
             last_banner = st.session_state.get(
                 "viva_last_banner",
-                ("SAFE", "Monitoring idle", "Ready for next clip", None, None),
+                ("SAFE", "OPTICAL FEED NOMINAL - MONITORING TRAFFIC FLOW", None, None, "Standby"),
             )
-            render_alert_banner(alert_banner_slot, *last_banner)
-            live_feed_slot.markdown(
-                "**Recent Alerts:**\n" + "".join(saved_alerts[:4]),
-                unsafe_allow_html=True,
+            b_lvl, b_msg, b_fault, b_spd, b_det = (
+                last_banner
+                if len(last_banner) == 5
+                else (last_banner[0], last_banner[1], last_banner[3], None, last_banner[2])
+            )
+            render_alert_ribbon(
+                b_lvl,
+                b_msg,
+                faulty_party=b_fault,
+                speed_kmh=b_spd,
+                detail=b_det,
+                slot=alert_ribbon_slot,
+            )
+            live_feed_slot.html(
+                "<div style='font-size:0.74rem; color:#94A3B8; text-transform:uppercase; "
+                "letter-spacing:0.06em; margin-bottom:6px;'>Recent Alerts</div>"
+                + "".join(saved_alerts[:4])
             )
         else:
-            render_alert_banner(
-                alert_banner_slot,
+            render_alert_ribbon(
                 "SAFE",
-                "Ready to monitor traffic stream",
-                "Alerts arm automatically on TTC < 1.5s or impact",
+                "MONITORING TRAFFIC FLOW",
+                detail="TTC < 1.5s & impact triggers armed",
+                slot=alert_ribbon_slot,
             )
     else:
         assert selected_video_path is not None
@@ -341,7 +405,7 @@ def render_live_monitor(
                             sum(1 for i in all_inc if i.event_type == "ACCIDENT"),
                         )
                         sidebar_nm_slot.metric(
-                            "Near-Misses",
+                            "Near-misses",
                             sum(1 for i in all_inc if i.event_type == "NEAR_MISS"),
                         )
 
@@ -358,14 +422,15 @@ def render_live_monitor(
                             f"ACCIDENT DETECTED ({video_t:.1f}s): "
                             f"{', '.join(trig.involved_objects)}{fault_note}",
                         )
-                        st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
-                            audio_slot,
-                            "ACCIDENT",
-                            trig.event_id,
-                            enabled=audio_enabled,
-                            last_played_ts=st.session_state.get("viva_last_audio_ts"),
-                            cooldown_sec=3.0,
-                        )
+                        if effective_audio:
+                            with audio_slot:
+                                st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
+                                    "ACCIDENT",
+                                    enabled=True,
+                                    bypass_cooldown=True,
+                                    cooldown_sec=0.0,
+                                    start_sec=0.0,
+                                )
                     else:
                         clip_nm_count += 1
                         ttc_msg = (
@@ -377,63 +442,56 @@ def render_live_monitor(
                             f"NEAR-MISS RISK ({video_t:.1f}s): "
                             f"{', '.join(trig.involved_objects)}{ttc_msg}",
                         )
-                        st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
-                            audio_slot,
-                            "NEAR_MISS",
-                            trig.event_id,
-                            enabled=audio_enabled,
-                            last_played_ts=st.session_state.get("viva_last_audio_ts"),
-                            cooldown_sec=3.0,
-                        )
+                        if effective_audio:
+                            with audio_slot:
+                                st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
+                                    "NEAR_MISS",
+                                    enabled=True,
+                                    bypass_cooldown=True,
+                                    cooldown_sec=0.0,
+                                    start_sec=0.0,
+                                )
 
-                # Live Alert Banner Update
-                fault_p: str | None = None
-                victim_p: str | None = None
-                if assessment.status == "ACCIDENT" and assessment.accidents:
-                    a0 = assessment.accidents[0]
-                    if assessment.active_fault is not None:
-                        fault_p = assessment.active_fault.faulty_party
-                        victim_p = assessment.active_fault.affected_party
-                    b_head = f"{', '.join(a0.involved_objects)}"
-                    b_det = (
-                        f"Max {assessment.max_scene_speed_kmh:.0f} km/h | "
-                        f"IoU {a0.overlap_iou:.2f} | Drop {a0.speed_drop_pct:.0f}%"
-                    )
-                elif assessment.status == "NEAR_MISS" and assessment.near_misses:
-                    nm0 = assessment.near_misses[0]
-                    ttc_s = f"{nm0.min_ttc_sec:.2f}s" if nm0.min_ttc_sec is not None else "N/A"
-                    b_head = f"{', '.join(nm0.involved_objects)} - TTC {ttc_s}"
-                    b_det = (
-                        f"Max {assessment.max_scene_speed_kmh:.0f} km/h | "
-                        f"Risk {assessment.risk_score}/100"
-                    )
-                else:
-                    b_head = f"{selected_video_path.name} ({video_t:.1f}s)"
-                    b_det = (
-                        f"Max {assessment.max_scene_speed_kmh:.0f} km/h | "
-                        f"VRUs {assessment.vru_count} | Veh {assessment.vehicle_count}"
-                    )
-
-                render_alert_banner(
-                    alert_banner_slot,
+                b_msg, b_det, fault_p, _ = _build_ribbon_text(
+                    status=assessment.status,
+                    video_name=selected_video_path.name,
+                    video_t=video_t,
+                    vru_count=assessment.vru_count,
+                    vehicle_count=assessment.vehicle_count,
+                    risk_score=assessment.risk_score,
+                    accidents=assessment.accidents,
+                    near_misses=assessment.near_misses,
+                    fault_obj=assessment.active_fault,
+                )
+                spd_arg = (
+                    assessment.max_scene_speed_kmh
+                    if assessment.status in ("ACCIDENT", "NEAR_MISS")
+                    else None
+                )
+                render_alert_ribbon(
                     assessment.status,
-                    b_head,
-                    b_det,
+                    b_msg,
                     faulty_party=fault_p,
-                    affected_party=victim_p,
+                    speed_kmh=spd_arg,
+                    detail=b_det,
+                    slot=alert_ribbon_slot,
                 )
                 st.session_state["viva_last_banner"] = (
                     assessment.status,
-                    b_head,
-                    b_det,
+                    b_msg,
                     fault_p,
-                    victim_p,
+                    spd_arg,
+                    b_det,
                 )
                 st.session_state["viva_last_alerts"] = list(recent_alerts[:6])
 
                 rgb_frame = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                 st.session_state["viva_last_frame_rgb"] = rgb_frame
-                video_slot.image(rgb_frame, use_container_width=True)
+                video_slot.image(
+                    rgb_frame,
+                    width="stretch",
+                    alt="Live annotated optical traffic frame",
+                )
 
                 if total_frames > 0:
                     pct = min(1.0, (frame_idx + 1) / float(total_frames))
@@ -441,42 +499,45 @@ def render_live_monitor(
                         pct,
                         text=(
                             f"Processing {selected_video_path.name}: "
-                            f"{frame_idx + 1}/{total_frames} frames ({video_t:.1f}s)"
+                            f"{frame_idx + 1}/{total_frames} frames (T+{video_t:.1f}s)"
                         ),
                     )
 
-                status_slot.markdown(
-                    render_status_html(
-                        assessment.status, assessment.risk_score, assessment.lighting
-                    ),
-                    unsafe_allow_html=True,
-                )
                 calib_str = (
                     f"{assessment.px_per_meter:.1f} px/m"
                     if manual_px_per_meter is None
                     else f"{manual_px_per_meter:.0f} px/m (Man)"
                 )
-                bento_slot.markdown(
-                    render_bento_kpis(
-                        [
-                            ("Stream FPS", f"{stream_fps:.1f}"),
-                            ("Max Scene Speed", f"{assessment.max_scene_speed_kmh:.1f} km/h"),
-                            ("Clip Near-Misses", str(clip_nm_count)),
-                            ("Clip Accidents", str(clip_acc_count)),
-                            (
-                                "VRUs / Vehicles",
-                                f"{assessment.vru_count} / {assessment.vehicle_count}",
-                            ),
-                            ("Scale Calib", calib_str),
-                        ]
-                    ),
-                    unsafe_allow_html=True,
+                render_telemetry_rail(
+                    status=assessment.status,
+                    fps=stream_fps,
+                    peak_speed_kmh=assessment.max_scene_speed_kmh,
+                    vru_count=assessment.vru_count,
+                    vehicle_count=assessment.vehicle_count,
+                    near_misses=clip_nm_count,
+                    accidents=clip_acc_count,
+                    risk_score=assessment.risk_score,
+                    lighting=assessment.lighting,
+                    calibration_label=calib_str,
+                    slot=rail_slot,
                 )
+                st.session_state["viva_last_telemetry"] = {
+                    "status": assessment.status,
+                    "fps": stream_fps,
+                    "peak_speed_kmh": assessment.max_scene_speed_kmh,
+                    "vru_count": assessment.vru_count,
+                    "vehicle_count": assessment.vehicle_count,
+                    "near_misses": clip_nm_count,
+                    "accidents": clip_acc_count,
+                    "risk_score": assessment.risk_score,
+                    "lighting": assessment.lighting,
+                }
 
                 if recent_alerts:
-                    live_feed_slot.markdown(
-                        "**Live Alert Feed:**\n" + "".join(recent_alerts[:4]),
-                        unsafe_allow_html=True,
+                    live_feed_slot.html(
+                        "<div style='font-size:0.74rem; color:#94A3B8; text-transform:uppercase; "
+                        "letter-spacing:0.06em; margin-bottom:6px;'>Live Alert Feed</div>"
+                        + "".join(recent_alerts[:4])
                     )
 
                 frame_idx += 1
@@ -491,78 +552,110 @@ def render_live_monitor(
             evidence_buf.flush_pending(on_post_saved=store.update_post_screenshot)
 
     # Forensic Incident Evidence Timeline + Exports
-    st.divider()
+    st.space("small")
     incidents = store.list_incidents()
 
-    dl_head, dl_btn1, dl_btn2 = st.columns([2.2, 1.0, 1.0])
+    dl_head, dl_btn1, dl_btn2, clr_btn = st.columns(
+        [2.0, 1.05, 0.85, 0.70], vertical_alignment="bottom"
+    )
     with dl_head:
-        st.subheader(f"Incident Evidence Timeline ({len(incidents)} logged)")
+        st.subheader(f"Forensic Incident Timeline ({len(incidents)} logged)")
     with dl_btn1:
         html_report = generate_html_report(incidents)
         st.download_button(
-            "Download HTML Evidence Report",
+            "Export HTML Evidence Dossier",
             data=html_report.encode("utf-8"),
             file_name="visioncore_evidence_report.html",
             mime="text/html",
-            use_container_width=True,
+            width="stretch",
+            key="viva_export_html",
         )
     with dl_btn2:
         st.download_button(
-            "Download JSON Log",
+            "Export JSON Log",
             data=store.export_json_text().encode("utf-8"),
             file_name="viva_incidents.json",
             mime="application/json",
-            use_container_width=True,
+            width="stretch",
+            key="viva_export_json",
         )
+    with clr_btn:
+        if st.button("Clear Log", width="stretch", key="viva_clear_log"):
+            store.clear_incidents()
+            if EVIDENCE_DIR.is_dir():
+                shutil.rmtree(EVIDENCE_DIR, ignore_errors=True)
+                EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+            st.session_state.pop("copilot_last_response", None)
+            st.session_state.pop("viva_last_run_summary", None)
+            st.session_state.pop("viva_last_alerts", None)
+            st.session_state.pop("viva_last_banner", None)
+            st.session_state.pop("viva_last_telemetry", None)
+            st.session_state.pop("viva_last_frame_rgb", None)
+            st.rerun()
 
     if not incidents:
-        st.info("No incidents logged yet. Start a demo clip or upload a video above.")
+        st.caption(
+            "No incidents logged yet. Select a clip or upload footage above to run detection."
+        )
     else:
         for idx, inc in enumerate(incidents):
-            render_incident_card(inc, expanded=(idx == 0))
+            render_forensic_incident_card(inc, expanded=(idx == 0))
 
 
 # ==============================================================================
-# TAB 2: SAFETY COPILOT (CITED RAG)
+# TAB 2: 02 SAFETY COPILOT
 # ==============================================================================
 
 
 def render_safety_copilot(
     store: VivaIncidentStore,
-    api_key: str,
-    base_url: str,
-    model_name: str,
+    api_key: str = "",
+    base_url: str = "https://api.openai.com/v1",
+    model_name: str = "gpt-4o-mini",
 ) -> None:
-    st.subheader("Safety Copilot (Cited Offline Hybrid RAG)")
+    st.subheader("Safety Copilot")
     st.caption(
-        "Metadata-filtered + BM25-ranked retrieval over SQLite incidents with speed, "
-        "fault-attribution context, strict grounding, and abstention."
+        "Metadata-filtered BM25 hybrid retrieval over local incident evidence with speed, "
+        "fault attribution context, citation verification, and strict abstention."
     )
 
-    sample_prompts = [
-        "Summarize all accidents detected",
+    preset_prompts = [
         "Who caused the accident and at what speed?",
-        "Show critical pedestrian near-misses",
+        "Summarize all critical incidents",
         "Any snowstorm truck crashes?",
     ]
 
-    st.markdown("**Quick Prompts:**")
-    p_cols = st.columns(len(sample_prompts))
+    p_cols = st.columns(len(preset_prompts))
     chosen_prompt: str | None = None
-    for col, prompt_text in zip(p_cols, sample_prompts, strict=False):
-        if col.button(prompt_text, use_container_width=True):
+    for idx, (col, prompt_text) in enumerate(zip(p_cols, preset_prompts, strict=False)):
+        if col.button(prompt_text, width="stretch", key=f"copilot_chip_{idx}"):
             chosen_prompt = prompt_text
 
     with st.form("copilot_query_form", clear_on_submit=False):
-        q_col, btn_col = st.columns([4.5, 1.0])
+        q_col, btn_col = st.columns([4.5, 1.0], vertical_alignment="bottom")
         user_query = q_col.text_input(
             "Ask a safety question about logged footage",
             value=chosen_prompt or st.session_state.get("copilot_query_input", ""),
             placeholder="e.g., Who caused the accident and at what speed?",
+            key="copilot_query_field",
         )
-        submitted = btn_col.form_submit_button(
-            "Ask Copilot", type="primary", use_container_width=True
+        submitted = btn_col.form_submit_button("Ask Copilot", type="primary", width="stretch")
+
+    with st.expander("Optional External LLM Enhancement", expanded=False):
+        llm_c1, llm_c2, llm_c3 = st.columns([1.4, 1.4, 1.0])
+        opt_api_key = llm_c1.text_input(
+            "OpenAI-compatible API key",
+            value=api_key,
+            type="password",
+            placeholder="Leave empty for 100% offline RAG",
+            key="copilot_api_key",
         )
+        opt_base_url = llm_c2.text_input("Base URL", value=base_url, key="copilot_base_url")
+        opt_model = llm_c3.text_input("Model name", value=model_name, key="copilot_model_name")
+        if opt_api_key.strip():
+            st.caption("Copilot Mode: LLM + Deterministic Citation Verifier")
+        else:
+            st.caption("Copilot Mode: 100% Offline Deterministic BM25 Hybrid")
 
     active_query = chosen_prompt or (user_query.strip() if submitted else None)
     if active_query:
@@ -571,45 +664,49 @@ def render_safety_copilot(
         response = copilot.ask(
             query=active_query,
             top_k=5,
-            api_key=api_key,
-            base_url=base_url,
-            model=model_name,
+            api_key=opt_api_key,
+            base_url=opt_base_url,
+            model=opt_model,
         )
         st.session_state["copilot_last_response"] = response
 
     resp = st.session_state.get("copilot_last_response")
     if resp is None:
-        st.info("Click a sample prompt above or ask a question about the logged incidents.")
+        st.caption("Choose a preset prompt above or submit a safety question.")
         return
 
-    b1, b2, b3 = st.columns([1.2, 1.2, 2.0])
     if resp.abstained:
-        b1.markdown(
-            '<span class="vc-pill vc-pill-amber"><span class="vc-dot vc-dot-amber"></span>ABSTAINED: TRUE</span>',
-            unsafe_allow_html=True,
-        )
+        badge_html = '<span class="vc-pill vc-pill-amber"><span class="vc-dot vc-dot-amber"></span>ABSTAINED</span>'
     else:
-        b1.markdown(
-            '<span class="vc-pill vc-pill-green"><span class="vc-dot vc-dot-green"></span>GROUNDED &bull; ABSTAINED: FALSE</span>',
-            unsafe_allow_html=True,
-        )
-    b2.caption(f"Retrieval Latency: **{resp.latency_ms:.2f} ms** | Mode: `{resp.mode}`")
-    b3.caption(f"Parsed Filters: `{json.dumps(resp.parsed_filters)}`")
+        badge_html = '<span class="vc-pill vc-pill-green"><span class="vc-dot vc-dot-green"></span>GROUNDED</span>'
+    cited_pills = "".join(
+        f'<span class="vc-pill vc-pill-cyan">{eid}</span>' for eid in resp.cited_event_ids
+    )
+    st.html(
+        '<div class="vc-copilot-meta">'
+        f"{badge_html}"
+        f'<span class="vc-pill vc-pill-slate">Latency {resp.latency_ms:.2f} ms</span>'
+        f'<span class="vc-pill vc-pill-slate">Mode: {resp.mode}</span>'
+        f"{cited_pills}"
+        "</div>"
+    )
+    st.caption(f"Parsed Filters: `{json.dumps(resp.parsed_filters)}`")
 
     if resp.abstained:
-        st.warning(f"**Abstained:** {resp.answer}")
+        st.warning(resp.answer, title="Abstained - Insufficient Grounded Evidence")
     else:
-        st.markdown(resp.answer)
+        with st.container(border=True):
+            st.markdown(resp.answer)
 
     if resp.cited_incidents:
-        st.divider()
-        st.markdown(f"**Cited Evidence Screenshots ({len(resp.cited_incidents)}):**")
+        st.space("small")
+        st.markdown(f"**Cited Evidence ({len(resp.cited_incidents)})**")
         for inc in resp.cited_incidents:
-            render_incident_card(inc, expanded=True)
+            render_forensic_incident_card(inc, expanded=True)
 
 
 # ==============================================================================
-# TAB 3: EVAL SCORECARD
+# TAB 3: 03 EVAL SCORECARD
 # ==============================================================================
 
 
@@ -626,29 +723,137 @@ def _load_saved_eval_files() -> list[tuple[str, Any]]:
     return found
 
 
-def render_eval_scorecard() -> None:
-    st.subheader("Eval Scorecard & Self-Test")
-    st.caption(
-        "Loads saved benchmark artifacts if present, or runs a CPU ONNX and "
-        "15-query Golden RAG/Citation/Abstention check against local SQLite."
+def _render_eval_charts(eval_res: dict[str, Any]) -> None:
+    cv = eval_res["cv"]
+    rag = eval_res["rag"]
+
+    rag_rows = [
+        {"Metric": "RAG Recall@5", "Measured": float(rag["recall_at_5"]), "Threshold": 0.90},
+        {"Metric": "RAG MRR@5", "Measured": float(rag.get("mrr_at_5", 0.0)), "Threshold": 0.90},
+        {
+            "Metric": "Citation Precision",
+            "Measured": float(rag["citation_precision"]),
+            "Threshold": 0.90,
+        },
+        {
+            "Metric": "Abstention Accuracy",
+            "Measured": float(rag["abstention_accuracy"]),
+            "Threshold": 0.95,
+        },
+    ]
+    for r in rag_rows:
+        r["Status"] = "PASS" if r["Measured"] >= r["Threshold"] else "FAIL"
+
+    rag_data = alt.Data(values=rag_rows)
+    base_rag = alt.Chart(rag_data).encode(
+        y=alt.Y(
+            "Metric:N",
+            sort=["RAG Recall@5", "RAG MRR@5", "Citation Precision", "Abstention Accuracy"],
+            title=None,
+            axis=alt.Axis(labelColor="#F1F5F9", labelFontSize=12),
+        )
+    )
+    bars_rag = base_rag.mark_bar(cornerRadiusEnd=4, height=22).encode(
+        x=alt.X(
+            "Measured:Q",
+            scale=alt.Scale(domain=[0, 1.05]),
+            title="Score (0.0 - 1.0)",
+            axis=alt.Axis(labelColor="#94A3B8", titleColor="#94A3B8", gridColor="#1F2937"),
+        ),
+        color=alt.Color(
+            "Status:N",
+            scale=alt.Scale(domain=["PASS", "FAIL"], range=["#38BDF8", "#EF4444"]),
+            legend=None,
+        ),
+        tooltip=["Metric:N", "Measured:Q", "Threshold:Q", "Status:N"],
+    )
+    thresh_ticks = base_rag.mark_tick(color="#F59E0B", thickness=2.5, size=28).encode(
+        x="Threshold:Q",
+        tooltip=["Metric:N", "Threshold:Q"],
+    )
+    rag_chart = (
+        (bars_rag + thresh_ticks)
+        .properties(height=210, title="Retrieval & Grounding Metrics vs. Regression Threshold")
+        .configure(background="#111418", padding={"left": 10, "right": 14, "top": 12, "bottom": 10})
+        .configure_title(color="#F1F5F9", fontSize=13, anchor="start")
+        .configure_view(stroke=None)
     )
 
-    saved_benchmarks = _load_saved_eval_files()
-    if saved_benchmarks:
-        st.markdown("### Saved Benchmark Artifacts")
-        for fname, payload in saved_benchmarks:
-            with st.expander(fname, expanded=False):
-                st.json(payload)
-        st.divider()
+    lat_rows = [
+        {"Stage": "ONNX CPU p50 Latency", "Latency_ms": float(cv["p50_ms"]), "Budget_ms": 150.0},
+        {"Stage": "ONNX CPU p95 Latency", "Latency_ms": float(cv["p95_ms"]), "Budget_ms": 150.0},
+        {
+            "Stage": "RAG p95 Latency",
+            "Latency_ms": float(rag.get("p95_latency_ms", 0.0)),
+            "Budget_ms": 150.0,
+        },
+    ]
+    for r in lat_rows:
+        r["Status"] = "PASS" if r["Latency_ms"] < r["Budget_ms"] else "FAIL"
 
-    run_btn = st.button("Run Live Self-Test", type="primary")
+    lat_data = alt.Data(values=lat_rows)
+    max_lat = max(165.0, float(cv["p95_ms"]) * 1.15)
+    base_lat = alt.Chart(lat_data).encode(
+        y=alt.Y(
+            "Stage:N",
+            sort=["ONNX CPU p50 Latency", "ONNX CPU p95 Latency", "RAG p95 Latency"],
+            title=None,
+            axis=alt.Axis(labelColor="#F1F5F9", labelFontSize=12),
+        )
+    )
+    bars_lat = base_lat.mark_bar(cornerRadiusEnd=4, height=22).encode(
+        x=alt.X(
+            "Latency_ms:Q",
+            scale=alt.Scale(domain=[0, max_lat]),
+            title="Milliseconds (lower is faster; budget < 150 ms)",
+            axis=alt.Axis(labelColor="#94A3B8", titleColor="#94A3B8", gridColor="#1F2937"),
+        ),
+        color=alt.Color(
+            "Status:N",
+            scale=alt.Scale(domain=["PASS", "FAIL"], range=["#10B981", "#EF4444"]),
+            legend=None,
+        ),
+        tooltip=["Stage:N", "Latency_ms:Q", "Budget_ms:Q", "Status:N"],
+    )
+    budget_rule = base_lat.mark_tick(color="#F59E0B", thickness=2.5, size=28).encode(
+        x="Budget_ms:Q"
+    )
+    lat_chart = (
+        (bars_lat + budget_rule)
+        .properties(height=210, title="Pipeline Latency Benchmarks vs. 150 ms CPU Budget")
+        .configure(background="#111418", padding={"left": 10, "right": 14, "top": 12, "bottom": 10})
+        .configure_title(color="#F1F5F9", fontSize=13, anchor="start")
+        .configure_view(stroke=None)
+    )
+
+    ch1, ch2 = st.columns([1.15, 1.0])
+    with ch1:
+        st.altair_chart(
+            rag_chart,
+            width="stretch",
+            alt="RAG retrieval and citation metrics compared against minimum regression thresholds",
+        )
+    with ch2:
+        st.altair_chart(
+            lat_chart,
+            width="stretch",
+            alt="ONNX CPU and RAG latency measurements compared against the 150 ms budget",
+        )
+
+
+def render_eval_scorecard() -> None:
+    st.subheader("Evaluation Scorecard")
+    st.caption(
+        "Benchmarks ONNX CPU latency and runs the 15-query golden retrieval, citation, "
+        "and abstention suite against an isolated SQLite store."
+    )
+
+    run_btn = st.button("Run Live Self-Test", type="primary", key="eval_run_selftest_btn")
     if run_btn:
         if not MODEL_PATH.is_file():
             st.error(f"Cannot run ONNX self-test: `{MODEL_PATH}` not found.")
         else:
-            with st.spinner(
-                "Benchmarking ONNX CPU latency and 15 golden RAG/abstention queries..."
-            ):
+            with st.spinner("Running ONNX CPU latency and 15-query RAG regression checks..."):
                 result = run_viva_self_test(onnx_model_path=MODEL_PATH, onnx_runs=15)
                 st.session_state["viva_eval_result"] = result
                 SELF_TEST_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -661,54 +866,105 @@ def render_eval_scorecard() -> None:
         except Exception:
             eval_res = None
 
-    if eval_res is None:
-        st.info(
-            "Click **Run Live Self-Test** above to benchmark ONNX CPU speed "
-            "and RAG regression gates."
+    if eval_res is not None:
+        cv = eval_res["cv"]
+        rag = eval_res["rag"]
+        gates = eval_res["gates"]
+        passed_n = sum(1 for g in gates if g["passed"])
+
+        if eval_res.get("all_passed"):
+            st.success(
+                f"All {len(gates)} regression gates passed (ran at {eval_res['timestamp_utc']})"
+            )
+        else:
+            st.error("One or more regression gates failed.")
+
+        k1, k2, k3, k4, k5 = st.columns(5)
+        k1.metric(
+            "ONNX CPU p95",
+            f"{cv['p95_ms']:.1f} ms",
+            f"{cv['fps']:.1f} FPS",
+            border=True,
+            height="stretch",
         )
-        return
+        k2.metric(
+            "RAG Recall@5",
+            f"{rag['recall_at_5']:.3f}",
+            "Gate >= 0.90",
+            border=True,
+            height="stretch",
+        )
+        k3.metric(
+            "Citation Precision",
+            f"{rag['citation_precision']:.3f}",
+            "Gate >= 0.90",
+            border=True,
+            height="stretch",
+        )
+        k4.metric(
+            "Abstention Accuracy",
+            f"{rag['abstention_accuracy']:.3f}",
+            "Gate >= 0.95",
+            border=True,
+            height="stretch",
+        )
+        k5.metric(
+            "Regression Gates",
+            f"{passed_n}/{len(gates)}",
+            "PASS" if eval_res.get("all_passed") else "FAIL",
+            border=True,
+            height="stretch",
+        )
 
-    cv = eval_res["cv"]
-    rag = eval_res["rag"]
-    gates = eval_res["gates"]
+        st.space("small")
+        _render_eval_charts(eval_res)
 
-    if eval_res.get("all_passed"):
-        st.success(f"All {len(gates)} regression gates PASSED (ran at {eval_res['timestamp_utc']})")
-    else:
-        st.error("One or more regression gates FAILED")
-
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("ONNX CPU FPS", f"{cv['fps']:.1f}")
-    k2.metric("ONNX p95 Latency", f"{cv['p95_ms']:.1f} ms")
-    k3.metric("RAG Recall@5", f"{rag['recall_at_5']:.3f}")
-    k4.metric("Citation Precision", f"{rag['citation_precision']:.3f}")
-    k5.metric("Abstention Accuracy", f"{rag['abstention_accuracy']:.3f}")
-
-    st.markdown("### Regression Gates")
-    gate_rows = [
-        {
-            "Gate": g["gate"],
-            "Measured Value": g["value"],
-            "Status": "PASS" if g["passed"] else "FAIL",
-        }
-        for g in gates
-    ]
-    st.dataframe(gate_rows, use_container_width=True, hide_index=True)
-
-    with st.expander("15-Query Golden Retrieval & Abstention Breakdown", expanded=False):
-        case_rows = [
+        st.markdown("### Regression Gates")
+        gate_rows = [
             {
-                "ID": c["id"],
-                "Type": c["type"],
-                "Query": c["query"],
-                "Abstained": c["abstained"],
-                "Cited": c["cited_count"],
-                "Latency (ms)": c["latency_ms"],
-                "Result": "PASS" if c["passed"] else "FAIL",
+                "Gate": g["gate"],
+                "Measured Value": g["value"],
+                "Status": "PASS" if g["passed"] else "FAIL",
             }
-            for c in rag["cases"]
+            for g in gates
         ]
-        st.dataframe(case_rows, use_container_width=True, hide_index=True)
+        st.dataframe(
+            gate_rows,
+            width="stretch",
+            hide_index=True,
+            alt="Regression gate pass/fail status summary table",
+        )
+
+        with st.expander("15-Query Golden Retrieval & Abstention Breakdown", expanded=False):
+            case_rows = [
+                {
+                    "ID": c["id"],
+                    "Type": c["type"],
+                    "Query": c["query"],
+                    "Abstained": c["abstained"],
+                    "Cited": c["cited_count"],
+                    "Latency (ms)": c["latency_ms"],
+                    "Result": "PASS" if c["passed"] else "FAIL",
+                }
+                for c in rag["cases"]
+            ]
+            st.dataframe(
+                case_rows,
+                width="stretch",
+                hide_index=True,
+                alt="Per-query results across 15 golden retrieval and abstention checks",
+            )
+    else:
+        st.caption(
+            "Click **Run Live Self-Test** above to benchmark ONNX CPU speed and RAG regression gates."
+        )
+
+    saved_benchmarks = _load_saved_eval_files()
+    if saved_benchmarks:
+        with st.expander(f"Saved Benchmark Artifacts ({len(saved_benchmarks)})", expanded=False):
+            for fname, payload in saved_benchmarks:
+                st.markdown(f"**{fname}**")
+                st.json(payload)
 
 
 # ==============================================================================
@@ -718,102 +974,87 @@ def render_eval_scorecard() -> None:
 
 def main() -> None:
     store = get_store()
+    incidents = store.list_incidents()
 
+    # Slim Calibration Drawer Sidebar (2 clean sections)
     with st.sidebar:
-        st.title("VisionCore")
-        st.caption("Traffic Telemetry & Incident Monitor")
-
+        st.markdown("### VisionCore Calibration")
         if MODEL_PATH.is_file():
             size_mb = MODEL_PATH.stat().st_size / (1024 * 1024)
-            st.success(f"ONNX Ready ({size_mb:.1f} MB, CPU)")
+            st.caption(f"ONNX Runtime CPU Ready ({size_mb:.1f} MB)")
         else:
             st.error("Missing models/yolov8n.onnx")
 
-        st.divider()
-        st.markdown("**Telemetry & Alert Controls**")
-        audio_enabled = st.toggle(
-            "Enable Audio Alert Siren",
-            value=True,
-            help="Plays zero-dependency Web Audio chimes on NEAR_MISS and siren bursts on ACCIDENT.",
+        st.markdown("**Detection & Calibration**")
+        sensitivity = st.select_slider(
+            "Sensitivity preset",
+            options=["Strict", "Balanced", "High Sensitivity"],
+            value="Balanced",
+            help="Scales detector confidence, TTC horizon, IoU overlap, and deceleration thresholds live.",
+            key="sidebar_sensitivity_preset",
         )
-        sidebar_audio_slot = st.empty()
-        if st.button("Test Alert Signal", use_container_width=True):
-            st.toast("Test Alert Signal - AudioContext armed and siren verified")
-            st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
-                sidebar_audio_slot,
-                "ACCIDENT",
-                f"test_{time.time():.3f}",
-                enabled=True,
-                bypass_cooldown=True,
-            )
-
+        frame_skip = st.select_slider(
+            "Frame skip",
+            options=[1, 2, 3],
+            value=2,
+            format_func=lambda n: (
+                "1 (All frames)" if n == 1 else f"{n} (Every {_ordinal(n)} frame)"
+            ),
+            help="Increase frame skip on slower CPU machines.",
+            key="sidebar_frame_skip",
+        )
         calib_choice = st.select_slider(
-            "Camera Calibration (px/m)",
+            "Speed calibration (px/m)",
             options=["Auto", 8, 10, 12, 16, 20, 25, 30, 40],
             value="Auto",
-            help="Auto calibrates from median car length (4.5 m). Set manually for fixed CCTV mounts.",
+            help="Auto calibrates from median car length (4.5 m). Set manually for fixed mounts.",
+            key="sidebar_speed_calib",
         )
         manual_px_per_m = None if calib_choice == "Auto" else float(calib_choice)
 
-        st.divider()
-        st.markdown("**Optional LLM Enhancement**")
-        api_key = st.text_input(
-            "OpenAI-Compatible API Key",
-            type="password",
-            placeholder="Leave empty for 100% offline RAG",
+        st.markdown("**Alert Signal**")
+        st.session_state.setdefault("viva_audio_muted", False)
+        is_sidebar_muted = bool(st.session_state["viva_audio_muted"])
+        audio_enabled = not is_sidebar_muted
+        st.caption("Status: MUTED" if is_sidebar_muted else "Status: ACTIVE (plays on each alert)")
+        st.button(
+            "Unmute Audio" if is_sidebar_muted else "Mute Audio",
+            width="stretch",
+            key="sidebar_mute_btn",
+            on_click=_toggle_audio_mute,
+            help="Silence alert audio immediately or re-enable playback.",
         )
-        with st.expander("API Endpoint Settings", expanded=False):
-            base_url = st.text_input("Base URL", value="https://api.openai.com/v1")
-            model_name = st.text_input("Model", value="gpt-4o-mini")
+        if st.button("Test Alert Signal", width="stretch", key="sidebar_test_tone"):
+            if is_sidebar_muted:
+                st.toast("Audio is muted - click Unmute Audio to hear alert playback")
+            else:
+                st.toast("Test alert signal - playing warning sound")
+                st.session_state["viva_test_audio_pending"] = True
 
-        if api_key.strip():
-            st.info("Copilot Mode: LLM + Citation Verifier")
-        else:
-            st.caption("Copilot Mode: 100% Offline Deterministic BM25")
-
-        st.divider()
-        incidents = store.list_incidents()
-        acc_total = sum(1 for i in incidents if i.event_type == "ACCIDENT")
-        nm_total = sum(1 for i in incidents if i.event_type == "NEAR_MISS")
-        c1, c2 = st.columns(2)
-        sidebar_acc_slot = c1.empty()
-        sidebar_nm_slot = c2.empty()
-        sidebar_acc_slot.metric("Accidents", acc_total)
-        sidebar_nm_slot.metric("Near-Misses", nm_total)
-
-        if st.button("Clear Logged Incidents", use_container_width=True):
-            store.clear_incidents()
-            if EVIDENCE_DIR.is_dir():
-                shutil.rmtree(EVIDENCE_DIR, ignore_errors=True)
-                EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-            st.session_state.pop("copilot_last_response", None)
-            st.session_state.pop("viva_last_run_summary", None)
-            st.session_state.pop("viva_last_alerts", None)
-            st.session_state.pop("viva_last_banner", None)
-            st.session_state.pop("viva_last_frame_rgb", None)
-            st.rerun()
-
-    render_header(model_ready=MODEL_PATH.is_file(), video_active=False)
+    render_command_header(
+        engine_status="ONNX CPU READY" if MODEL_PATH.is_file() else "MODEL MISSING",
+        active_model="yolov8n.onnx" if MODEL_PATH.is_file() else "unavailable",
+        total_incidents=len(incidents),
+    )
 
     tab1, tab2, tab3 = st.tabs(
         [
-            "Live Accident Monitor",
-            "Safety Copilot (Cited RAG)",
-            "Eval Scorecard",
+            "01 LIVE MONITOR",
+            "02 SAFETY COPILOT",
+            "03 EVAL SCORECARD",
         ]
     )
 
     with tab1:
         render_live_monitor(
             store,
-            sidebar_acc_slot=sidebar_acc_slot,
-            sidebar_nm_slot=sidebar_nm_slot,
+            sensitivity=sensitivity,
+            frame_skip=int(frame_skip),
             audio_enabled=audio_enabled,
             manual_px_per_meter=manual_px_per_m,
-            audio_slot=sidebar_audio_slot,
         )
     with tab2:
-        render_safety_copilot(store, api_key=api_key, base_url=base_url, model_name=model_name)
+        render_safety_copilot(store)
     with tab3:
         render_eval_scorecard()
 
