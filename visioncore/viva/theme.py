@@ -8,6 +8,7 @@ incident dossier cards, and Web Audio alert tone synthesis.
 
 from __future__ import annotations
 
+import base64
 import html as html_lib
 import inspect
 import time
@@ -632,11 +633,16 @@ def render_command_header(engine_status: str, active_model: str, total_incidents
         '<circle cx="20" cy="20" r="2.4" fill="#10B981"/>'
         "</svg>"
     )
+    reticle_b64 = base64.b64encode(svg_reticle.encode("utf-8")).decode("ascii")
+    reticle_img = (
+        f'<img src="data:image/svg+xml;base64,{reticle_b64}" width="38" height="38" '
+        'alt="" aria-hidden="true" style="display:block; flex-shrink:0; border-radius:8px;"/>'
+    )
 
     header_html = (
         '<div class="vc-cmd-header">'
         '<div class="vc-cmd-brand">'
-        f"{svg_reticle}"
+        f"{reticle_img}"
         "<div>"
         '<h1 class="vc-cmd-title">VisionCore</h1>'
         '<p class="vc-cmd-sub">REAL-TIME VRU &amp; COLLISION TELEMETRY</p>'
