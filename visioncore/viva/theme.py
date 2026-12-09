@@ -8,7 +8,6 @@ incident dossier cards, and Web Audio alert tone synthesis.
 
 from __future__ import annotations
 
-import base64
 import html as html_lib
 import inspect
 import time
@@ -19,8 +18,6 @@ import streamlit as st
 
 if TYPE_CHECKING:
     from visioncore.viva.store_and_rag import VivaIncident
-
-DEFAULT_ALERT_AUDIO_PATH = Path(__file__).resolve().parents[2] / "assets" / "alert_sound.mpeg"
 
 OPTICAL_CSS = """
 <style>
@@ -962,82 +959,19 @@ def render_forensic_incident_card(incident: VivaIncident, expanded: bool = False
 render_incident_card = render_forensic_incident_card
 
 
-def detect_audio_mime(raw_bytes: bytes) -> str:
-    """Detect browser audio MIME type from the first 12 header bytes."""
-    head = raw_bytes[:12]
-    if head.startswith(b"OggS"):
-        return "audio/ogg"
-    if len(head) >= 12 and b"ftyp" in head[4:12]:
-        return "audio/mp4"
-    if head.startswith(b"RIFF"):
-        return "audio/wav"
-    return "audio/mpeg"
-
-
-@st.cache_data(show_spinner=False)
-def _encode_alert_audio_b64(path_str: str, mtime_ns: int) -> tuple[str, str]:
-    raw = Path(path_str).read_bytes()
-    return detect_audio_mime(raw[:12]), base64.b64encode(raw).decode("ascii")
-
-
-def load_alert_audio_b64(audio_path: Path | None = None) -> tuple[str, str] | None:
-    """Load and base64-encode custom alert audio if present on disk."""
-    target = DEFAULT_ALERT_AUDIO_PATH if audio_path is None else Path(audio_path)
-    if not target.is_file():
-        return None
-    try:
-        mtime_ns = target.stat().st_mtime_ns
-    except OSError:
-        return None
-    return _encode_alert_audio_b64(str(target.resolve()), mtime_ns)
-
-
-def _build_webaudio_fallback_html(event_type: str, nonce: str) -> str:
-    if event_type == "ACCIDENT":
-        tone_js = (
-            "var seq=[880,660,880,660,880,660];"
-            "seq.forEach(function(f,i){playTone(f, i*0.20, 0.19, 'sawtooth', 0.14);});"
-        )
-    else:
-        tone_js = (
-            "playTone(880, 0.00, 0.13, 'triangle', 0.11);"
-            "playTone(880, 0.18, 0.14, 'triangle', 0.11);"
-        )
-
-    return (
-        f'<div data-audio-nonce="{html_lib.escape(nonce)}" style="display:none;"></div>'
-        "<script>"
-        "(function(){"
-        "try{"
-        "var Ctx=window.AudioContext||window.webkitAudioContext;"
-        "if(!Ctx)return;"
-        "var ctx=new Ctx();"
-        "if(ctx.state==='suspended'&&ctx.resume){ctx.resume();}"
-        "function playTone(freq,offset,dur,type,vol){"
-        "var osc=ctx.createOscillator();var gain=ctx.createGain();"
-        "osc.type=type;osc.frequency.setValueAtTime(freq,ctx.currentTime+offset);"
-        "gain.gain.setValueAtTime(vol,ctx.currentTime+offset);"
-        "gain.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+offset+dur);"
-        "osc.connect(gain);gain.connect(ctx.destination);"
-        "osc.start(ctx.currentTime+offset);osc.stop(ctx.currentTime+offset+dur);"
-        "}"
-        f"{tone_js}"
-        "}catch(e){}"
-        "})();"
-        "</script>"
-    )
-
-
 def build_mute_audio_html(muted: bool, nonce: str | None = None) -> str:
-    """Build DOMPurify-safe JS snippet to toggle mute state and halt active audio immediately."""
+    """Build DOMPurify-safe JS snippet to update mute state and stop active ADAS chime oscillators."""
     safe_nonce = nonce if nonce is not None else str(time.time_ns())
     esc_nonce = html_lib.escape(safe_nonce)
     mute_js = "true" if muted else "false"
     stop_js = (
         "try{"
-        "if(host.__vcActiveAlertTimer){clearTimeout(host.__vcActiveAlertTimer);host.__vcActiveAlertTimer=null;}"
-        "if(host.__vcActiveAudioSource){try{host.__vcActiveAudioSource.stop();}catch(e){}host.__vcActiveAudioSource=null;}"
-        "if(host.__vcActiveAlertAudio){host.__vcActiveAlertAudio.pause();host.__vcActiveAlertAudio.currentTime=0;}"
+        "if(Array.isArray(host.__vcActiveChimeNodes)){"
+        "host.__vcActiveChimeNodes.forEach(function(n){"
+        "try{n.stop();n.disconnect();}catch(e){}"
+        "});"
+        "host.__vcActiveChimeNodes=[];"
+        "}"
         "}catch(e){}"
         if muted
         else ""
@@ -1057,7 +991,7 @@ def build_mute_audio_html(muted: bool, nonce: str | None = None) -> str:
 
 
 def sync_audio_mute_state(muted: bool, slot: Any = None, nonce: str | None = None) -> None:
-    """Propagate mute flag into browser window and immediately stop active playback if muted."""
+    """Propagate mute flag into browser window and silence active Web Audio chimes when muted."""
     mute_html = build_mute_audio_html(muted=muted, nonce=nonce)
     if slot is not None:
         with slot:
@@ -1069,27 +1003,21 @@ def sync_audio_mute_state(muted: bool, slot: Any = None, nonce: str | None = Non
 def build_audio_alert_html(
     event_type: str = "ACCIDENT",
     nonce: str | None = None,
-    start_sec: float = 0.0,
-    duration_sec: float | None = None,
-    audio_path: Path | None = None,
 ) -> str:
     """
-    Build standalone HTML/JS alert playback snippet.
+    Build standalone DOMPurify-safe Web Audio API automotive ADAS dual-tone chime HTML/JS.
 
-    Uses Web Audio API decodeAudioData on an unlocked main-window AudioContext
-    (with HTMLAudioElement fallback) to play the bundled warning clip from `start_sec`,
-    or falls back to Web Audio tone synthesis if the audio asset is missing.
+    Synthesizes a smooth, non-blocking 880 Hz -> 1175 Hz sine-wave chime with soft linear attack
+    and exponential decay ramps cleanly without external audio files or harsh buzzing waveforms.
     """
     resolved_type = (event_type or "ACCIDENT").strip().upper()
     safe_nonce = nonce if nonce is not None else str(time.time_ns())
-    audio_payload = load_alert_audio_b64(audio_path=audio_path)
-    if audio_payload is None:
-        return _build_webaudio_fallback_html(resolved_type, safe_nonce)
-
-    mime_type, b64_audio = audio_payload
-    seek_val = max(0.0, float(start_sec))
-    dur_val = max(0.0, float(duration_sec)) if duration_sec is not None else 0.0
     esc_nonce = html_lib.escape(safe_nonce)
+
+    if resolved_type == "ACCIDENT":
+        notes_js = "[[880,0.00,0.13,0.16],[1175,0.10,0.21,0.17],[880,0.36,0.13,0.16],[1175,0.46,0.26,0.17]]"
+    else:
+        notes_js = "[[880,0.00,0.14,0.13],[1175,0.11,0.24,0.14]]"
 
     return (
         f'<div data-audio-nonce="{esc_nonce}" style="display:none;"></div>'
@@ -1100,75 +1028,43 @@ def build_audio_alert_html(
         "try{if(window.parent&&window.parent.document){host=window.parent;}}catch(e){host=window;}"
         "try{"
         "if(host.__vcAudioMuted)return;"
-        "if(host.__vcActiveAlertTimer){clearTimeout(host.__vcActiveAlertTimer);host.__vcActiveAlertTimer=null;}"
-        "if(host.__vcActiveAudioSource){try{host.__vcActiveAudioSource.stop();}catch(e){}host.__vcActiveAudioSource=null;}"
-        "if(host.__vcActiveAlertAudio){"
-        "host.__vcActiveAlertAudio.pause();"
-        "host.__vcActiveAlertAudio.currentTime=0;"
+        "if(Array.isArray(host.__vcActiveChimeNodes)){"
+        "host.__vcActiveChimeNodes.forEach(function(n){"
+        "try{n.stop();n.disconnect();}catch(e){}"
+        "});"
         "}"
-        "}catch(e){}"
-        f"var startAt={seek_val:.3f};"
-        f"var durSec={dur_val:.3f};"
-        f"var mime='{mime_type}';"
-        f"var dataUri='data:{mime_type};base64,{b64_audio}';"
-        "function fallbackHtmlAudio(){"
-        "try{"
-        "if(host.__vcAudioMuted)return;"
-        "var audio=new Audio(dataUri);"
-        "audio.preload='auto';"
-        "host.__vcActiveAlertAudio=audio;"
-        "var started=false;"
-        "function go(){"
-        "if(started||host.__vcAudioMuted)return;started=true;"
-        "try{"
-        "var d=audio.duration;"
-        "var t=startAt;"
-        "if(isFinite(d)&&d&&Math.max(t,d)===t){t=0;}"
-        "if(t){audio.currentTime=t;}"
-        "}catch(e){}"
-        "var p=audio.play();"
-        "if(p&&typeof p.catch==='function'){p.catch(function(){});}"
-        "if(durSec){"
-        "host.__vcActiveAlertTimer=setTimeout(function(){"
-        "try{if(host.__vcActiveAlertAudio===audio){audio.pause();audio.currentTime=0;}}catch(e){}"
-        "},durSec*1000);"
-        "}"
-        "}"
-        "audio.addEventListener('loadedmetadata',go,{once:true});"
-        "if(audio.readyState){go();}"
-        "}catch(e){}"
-        "}"
-        "try{"
+        "host.__vcActiveChimeNodes=[];"
         "var Ctx=host.AudioContext||host.webkitAudioContext;"
-        "if(!Ctx){fallbackHtmlAudio();return;}"
+        "if(!Ctx)return;"
         "var ctx=host.__vcAudioCtx||(host.__vcAudioCtx=new Ctx());"
-        "var playDecoded=function(decoded){"
-        "try{"
+        f"var notes={notes_js};"
+        "function playChime(){"
         "if(host.__vcAudioMuted)return;"
-        "var src=ctx.createBufferSource();"
-        "src.buffer=decoded;"
-        "src.connect(ctx.destination);"
-        "var cd=decoded.duration||0;"
-        "var off=(startAt&&cd&&Math.min(startAt,cd)===startAt&&startAt!==cd)?startAt:0;"
-        "host.__vcActiveAudioSource=src;"
-        "if(durSec){"
-        "src.start(0,off,Math.min(durSec,Math.max(0.05,cd-off)));"
-        "}else{"
-        "src.start(0,off);"
+        "var base=ctx.currentTime+0.01;"
+        "notes.forEach(function(spec){"
+        "var freq=spec[0],delay=spec[1],dur=spec[2],vol=spec[3];"
+        "var t0=base+delay;"
+        "var osc=ctx.createOscillator();"
+        "var gain=ctx.createGain();"
+        "osc.type='sine';"
+        "osc.frequency.setValueAtTime(freq,t0);"
+        "gain.gain.setValueAtTime(0.0001,t0);"
+        "gain.gain.linearRampToValueAtTime(vol,t0+0.015);"
+        "gain.gain.setValueAtTime(vol,t0+Math.max(0.020,dur-0.045));"
+        "gain.gain.exponentialRampToValueAtTime(0.0001,t0+dur);"
+        "osc.connect(gain);"
+        "gain.connect(ctx.destination);"
+        "osc.start(t0);"
+        "osc.stop(t0+dur+0.015);"
+        "host.__vcActiveChimeNodes.push(osc);"
+        "});"
         "}"
-        "}catch(e){fallbackHtmlAudio();}"
-        "};"
-        "var startDecode=function(){"
-        "fetch(dataUri).then(function(r){return r.arrayBuffer();}).then(function(buf){"
-        "ctx.decodeAudioData(buf,playDecoded,fallbackHtmlAudio);"
-        "}).catch(fallbackHtmlAudio);"
-        "};"
         "if(ctx.state==='suspended'&&ctx.resume){"
-        "ctx.resume().then(startDecode).catch(fallbackHtmlAudio);"
+        "ctx.resume().then(playChime).catch(function(){});"
         "}else{"
-        "startDecode();"
+        "playChime();"
         "}"
-        "}catch(e){fallbackHtmlAudio();}"
+        "}catch(e){}"
         "})();"
         "</script>"
     )
@@ -1190,17 +1086,15 @@ def trigger_audio_alert(
     enabled: bool = True,
     now_ts: float | None = None,
     last_played_ts: float | None = None,
-    cooldown_sec: float = 0.0,
+    cooldown_sec: float = 3.0,
     bypass_cooldown: bool = False,
-    start_sec: float = 0.0,
-    duration_sec: float | None = None,
-    audio_path: Path | None = None,
 ) -> float | None:
     """
-    Play warning/accident audio directly in the Streamlit page without echo or layout shift.
+    Play non-blocking automotive ADAS dual-tone chime (880 Hz -> 1175 Hz) in the Streamlit page.
 
     Supports both `with audio_slot: trigger_audio_alert(level)` and
     explicit `trigger_audio_alert(audio_slot, level, ...)`.
+    Respects `enabled` (mute state) and `cooldown_sec` throttling unless `bypass_cooldown=True`.
     Returns the monotonic timestamp when audio fired, or `last_played_ts` if throttled/muted.
     """
     if isinstance(slot, str) and event_type is None:
@@ -1223,9 +1117,6 @@ def trigger_audio_alert(
     audio_html = build_audio_alert_html(
         event_type=resolved_type,
         nonce=safe_nonce,
-        start_sec=start_sec,
-        duration_sec=duration_sec,
-        audio_path=audio_path,
     )
     if slot is not None:
         with slot:

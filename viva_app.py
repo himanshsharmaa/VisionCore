@@ -225,8 +225,6 @@ def render_live_monitor(
                     "ACCIDENT",
                     enabled=True,
                     bypass_cooldown=True,
-                    cooldown_sec=0.0,
-                    start_sec=0.0,
                 )
         else:
             sync_audio_mute_state(muted=True, slot=audio_slot)
@@ -427,9 +425,8 @@ def render_live_monitor(
                                 st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
                                     "ACCIDENT",
                                     enabled=True,
-                                    bypass_cooldown=True,
-                                    cooldown_sec=0.0,
-                                    start_sec=0.0,
+                                    last_played_ts=st.session_state.get("viva_last_audio_ts"),
+                                    cooldown_sec=3.0,
                                 )
                     else:
                         clip_nm_count += 1
@@ -447,9 +444,8 @@ def render_live_monitor(
                                 st.session_state["viva_last_audio_ts"] = trigger_audio_alert(
                                     "NEAR_MISS",
                                     enabled=True,
-                                    bypass_cooldown=True,
-                                    cooldown_sec=0.0,
-                                    start_sec=0.0,
+                                    last_played_ts=st.session_state.get("viva_last_audio_ts"),
+                                    cooldown_sec=3.0,
                                 )
 
                 b_msg, b_det, fault_p, _ = _build_ribbon_text(
@@ -1016,19 +1012,19 @@ def main() -> None:
         st.session_state.setdefault("viva_audio_muted", False)
         is_sidebar_muted = bool(st.session_state["viva_audio_muted"])
         audio_enabled = not is_sidebar_muted
-        st.caption("Status: MUTED" if is_sidebar_muted else "Status: ACTIVE (plays on each alert)")
+        st.caption("Status: MUTED" if is_sidebar_muted else "Status: ACTIVE (ADAS dual-tone chime)")
         st.button(
             "Unmute Audio" if is_sidebar_muted else "Mute Audio",
             width="stretch",
             key="sidebar_mute_btn",
             on_click=_toggle_audio_mute,
-            help="Silence alert audio immediately or re-enable playback.",
+            help="Silence alert audio immediately or re-enable ADAS dual-tone chimes.",
         )
         if st.button("Test Alert Signal", width="stretch", key="sidebar_test_tone"):
             if is_sidebar_muted:
-                st.toast("Audio is muted - click Unmute Audio to hear alert playback")
+                st.toast("Audio is muted - click Unmute Audio to hear ADAS chime")
             else:
-                st.toast("Test alert signal - playing warning sound")
+                st.toast("Test alert signal - playing ADAS dual-tone chime")
                 st.session_state["viva_test_audio_pending"] = True
 
     render_command_header(
