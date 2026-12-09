@@ -7,7 +7,7 @@
 param(
     [switch]$KeepInstallers,
     [switch]$BuildInstaller,
-    [string]$InstallerVersion = "1.2.0"
+    [string]$InstallerVersion = "1.2.1"
 )
 
 $ErrorActionPreference = "Stop"
@@ -169,6 +169,8 @@ $BatContent = @(
     "@echo off",
     "setlocal",
     'cd /d "%~dp0"',
+    "set PYTHONHOME=",
+    "set PYTHONPATH=",
     "set PYTHONNOUSERSITE=1",
     "set PYTHONDONTWRITEBYTECODE=1",
     "set STREAMLIT_BROWSER_GATHER_USAGE_STATS=false",
