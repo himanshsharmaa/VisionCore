@@ -8,7 +8,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("VisionCore")]
 [assembly: AssemblyDescription("VisionCore - Real-Time Safety Monitor Launcher")]
 [assembly: AssemblyProduct("VisionCore")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace VisionCoreLauncher
 {

@@ -29,15 +29,23 @@ jobs:
       - name: Locate or install Inno Setup (ISCC.exe)
         shell: pwsh
         run: |
-          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
-          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
-            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          }
+          $candidates = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "C:\Program Files\Inno Setup 7\ISCC.exe",
+            "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
           if (-not $iscc) {
             Write-Host "ISCC.exe not found; installing Inno Setup via Chocolatey..."
             choco install innosetup -y
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            $iscc = @(
+              (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+              "C:\Program Files\Inno Setup 7\ISCC.exe",
+              "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
           }
           if (-not (Test-Path $iscc)) {
             throw "Failed to locate ISCC.exe after installation"
@@ -70,11 +78,15 @@ jobs:
               "import visioncore.viva.risk_engine",
               "import visioncore.viva.overlay",
               "import visioncore.viva.store_and_rag",
+              "import visioncore.viva.telemetry_analytics as ta",
+              "import visioncore.viva.theme as theme",
               "bad = ('torch', 'ultralytics', 'pymongo', 'qdrant_client', 'sentence_transformers')",
               "assert not any(m in sys.modules for m in bad)",
               "det = od.ONNXYOLODetector('models/yolov8n.onnx')",
               "res = det.predict(np.zeros((640, 640, 3), dtype=np.uint8), frame_idx=0, timestamp_sec=0.0)",
               "assert isinstance(res.detections, tuple)",
+              "chime = theme.build_audio_alert_html('ACCIDENT', nonce='ci')",
+              "assert '880' in chime and '1175' in chime",
               "print('Isolated runtime & ONNX check PASSED:', sys.executable)"
             ) -join "; "
             .\runtime\python.exe -c $pyCode

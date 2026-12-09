@@ -7,7 +7,7 @@
 param(
     [switch]$KeepInstallers,
     [switch]$BuildInstaller,
-    [string]$InstallerVersion = "1.1.0"
+    [string]$InstallerVersion = "1.2.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -241,7 +241,12 @@ if ($TarCmd) {
 # 8. Compile VisionCore_Setup.exe via Inno Setup if ISCC.exe is found or -BuildInstaller is set
 $IsccCandidates = @(
     (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+    "C:\Program Files\Inno Setup 7\ISCC.exe",
+    "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 ) | Where-Object { $_ -and (Test-Path $_) }
 $IsccExe = $IsccCandidates | Select-Object -First 1
